@@ -1040,7 +1040,7 @@ function updateTraffic(dt) {
       const toward = q.state === 'walk' && q.dir * (c.x - q.x) > 0 && Math.abs(c.x - q.x) < 1.3;
       if (!onRoad(q) || !(Math.abs(q.x - c.x) <= 0.55 || toward)) continue;
       const a = alongCar(c, q.cd);
-      if (a <= 0) continue;
+      if (a <= c.f + 1) continue;                          // already on the crossing: drive on, the person waits
       const g = a - c.f - 3;                               // stop 3 m short of the person
       if (g < gap) { gap = g; lead = { speed: 0 }; ped = true; }
     }
