@@ -1,0 +1,18 @@
+{
+  "name": "Asphalt Brawl - Motorbike Combat Racing Across Nepal",
+  "short_name": "Asphalt Brawl",
+  "description": "Race rivals across five roads of Nepal, from the Kanyam tea hills to Mustang. Fight them off their bikes and outrun the police.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#14110f",
+  "theme_color": "#14110f",
+  "categories": ["games"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

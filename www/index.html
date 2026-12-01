@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Asphalt Brawl - Motorbike Combat Racing Across Nepal</title>
+<meta name="description" content="Asphalt Brawl is a free motorbike combat racing game set in Nepal. Race seven rivals through the Kanyam tea hills of Ilam, the Mahendra Highway, the Prithvi Highway, the Kathmandu Ring Road and the Mustang trail to Jomsom. Fight them off their bikes, dodge trucks and outrun the traffic police. Plays in the browser and on Android.">
+<meta name="theme-color" content="#14110f">
+<link rel="canonical" href="https://ravibhaktashrestha5.github.io/asphalt-brawl/">
+<meta property="fb:app_id" content="1083188936973830">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ravibhaktashrestha5.github.io/asphalt-brawl/">
+<meta property="og:site_name" content="Asphalt Brawl">
+<meta property="og:title" content="Asphalt Brawl - Motorbike Combat Racing">
+<meta property="og:description" content="Race across Nepal from the Kanyam tea hills to Mustang. Knock rivals off their bikes, dodge trucks and outrun the police. Free in the browser and on Android.">
+<meta property="og:image" content="https://ravibhaktashrestha5.github.io/asphalt-brawl/icons/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Asphalt Brawl title over a motorbike rider on a Himalayan road">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Asphalt Brawl - Motorbike Combat Racing">
+<meta name="twitter:description" content="Race across Nepal from the Kanyam tea hills to Mustang. Knock rivals off their bikes and outrun the police.">
+<meta name="twitter:image" content="https://ravibhaktashrestha5.github.io/asphalt-brawl/icons/og-image.png">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "VideoGame",
+  "name": "Asphalt Brawl",
+  "url": "https://ravibhaktashrestha5.github.io/asphalt-brawl/",
+  "image": "https://ravibhaktashrestha5.github.io/asphalt-brawl/icons/og-image.png",
+  "description": "A free motorbike combat racing game set on five roads of Nepal, from the Kanyam tea hills in Ilam to the Mustang trail.",
+  "genre": ["Racing", "Action"],
+  "gamePlatform": ["Web browser", "Android"],
+  "applicationCategory": "Game",
+  "operatingSystem": "Any",
+  "inLanguage": "en",
+  "isAccessibleForFree": true,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<style>
+  :root { --bg:#14110f; --panel:rgba(20,17,15,.92); --ink:#f6efe6; --mute:#b9ab9a; --accent:#ff6a1a; --accent2:#ffc83d; --ok:#55d17a; --bad:#ff4d4d; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--ink); overflow:hidden; font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif; user-select:none; -webkit-user-select:none; touch-action:none; }
+  canvas { position:fixed; inset:0; width:100vw; height:100vh; height:100dvh; display:block; }
+  #hud { pointer-events:none; z-index:2; }
+  .screen { position:fixed; inset:0; display:none; align-items:center; justify-content:center; padding:16px; padding-left:max(16px,env(safe-area-inset-left)); padding-right:max(16px,env(safe-area-inset-right)); z-index:10; }
+  .screen.on { display:flex; }
+  .panel { background:var(--panel); border:2px solid #3a2f27; border-radius:14px; padding:20px 22px; width:min(560px,100%); max-height:100%; overflow:auto; box-shadow:0 18px 50px rgba(0,0,0,.55); }
+  h1 { margin:0; font-family:Impact,"Arial Black","Segoe UI Black",sans-serif; font-weight:900; letter-spacing:2px; font-size:clamp(34px,7vw,58px); line-height:1; color:var(--accent); text-shadow:3px 3px 0 #000, 0 0 24px rgba(255,106,26,.35); font-style:italic; }
+  h2 { margin:0 0 12px; font-family:Impact,"Arial Black",sans-serif; letter-spacing:1px; font-size:28px; font-style:italic; color:var(--accent2); }
+  p { margin:6px 0; color:var(--mute); line-height:1.45; }
+  .tag { margin:8px 0 16px; color:var(--mute); }
+  .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; }
+  button { font:inherit; font-weight:800; letter-spacing:.5px; cursor:pointer; border:0; border-radius:10px; padding:12px 18px; background:#2c241e; color:var(--ink); min-height:46px; }
+  button.primary { background:var(--accent); color:#1a0d04; }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  button:focus-visible { outline:3px solid var(--accent2); outline-offset:2px; }
+  .cash { color:var(--accent2); font-weight:800; }
+  .cards { display:grid; gap:10px; }
+  .card { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:12px 14px; border-radius:10px; background:#241d18; border:2px solid #3a2f27; }
+  .card b { display:block; font-size:18px; }
+  .card small { color:var(--mute); }
+  .stat { display:grid; grid-template-columns:90px 1fr; gap:8px; align-items:center; margin:6px 0; color:var(--mute); }
+  .bar { height:10px; background:#2c241e; border-radius:6px; overflow:hidden; }
+  .bar i { display:block; height:100%; background:linear-gradient(90deg,var(--accent),var(--accent2)); }
+  table { width:100%; border-collapse:collapse; margin-top:8px; font-size:15px; }
+  td { padding:4px 6px; border-bottom:1px solid #2c241e; }
+  tr.me td { color:var(--accent2); font-weight:800; }
+  kbd { background:#2c241e; border-radius:5px; padding:1px 6px; font-family:inherit; font-weight:700; color:var(--ink); }
+  #touch { position:fixed; inset:0; z-index:5; pointer-events:none; display:none; }
+  #touch.on { display:block; }
+  .tb { position:absolute; pointer-events:auto; touch-action:none; border-radius:50%; background:rgba(20,17,15,.45); border:2px solid rgba(255,255,255,.35); color:#fff; font-weight:900; display:flex; align-items:center; justify-content:center; font-size:15px; letter-spacing:.5px; }
+  .tb.down { background:rgba(255,106,26,.6); border-color:#ffc83d; }
+  #tLeft  { left:max(18px,env(safe-area-inset-left)); bottom:22px; width:84px; height:84px; font-size:30px; }
+  #tRight { left:calc(max(18px,env(safe-area-inset-left)) + 98px); bottom:22px; width:84px; height:84px; font-size:30px; }
+  #tBrake { right:max(18px,env(safe-area-inset-right)); bottom:22px; width:74px; height:74px; }
+  #tHitL  { right:calc(max(18px,env(safe-area-inset-right)) + 172px); bottom:58px; width:78px; height:78px; }
+  #tHitR  { right:calc(max(18px,env(safe-area-inset-right)) + 88px); bottom:58px; width:78px; height:78px; }
+  #pauseBtn { position:fixed; top:10px; right:max(10px,env(safe-area-inset-right)); z-index:6; display:none; width:44px; height:44px; padding:0; border-radius:50%; background:rgba(20,17,15,.6); font-size:16px; }
+  #pauseBtn.on { display:block; }
+  .field { display:grid; gap:4px; margin:10px 0 0; color:var(--mute); font-size:14px; }
+  input, select { font:inherit; font-size:16px; color:var(--ink); background:#241d18; border:2px solid #3a2f27; border-radius:10px; padding:10px 12px; min-height:46px; width:100%; }
+  input:focus-visible, select:focus-visible { outline:3px solid var(--accent2); outline-offset:1px; }
+  .join { display:grid; grid-template-columns:1fr auto; gap:10px; margin-top:10px; }
+  #mpCode { text-transform:uppercase; letter-spacing:4px; font-weight:800; }
+  #mpPlayers { list-style:none; padding:0; margin:10px 0 0; display:grid; gap:6px; }
+  #mpPlayers li { display:flex; align-items:center; gap:10px; padding:8px 12px; border-radius:10px; background:#241d18; }
+  #mpPlayers i { width:14px; height:14px; border-radius:50%; flex:none; }
+  #mpStatus { min-height:1.4em; color:var(--accent2); }
+  .roomcode { font-size:34px; letter-spacing:8px; font-weight:900; color:var(--accent2); }
+  [hidden] { display:none !important; }
+  @media (max-height:420px) { .panel { padding:14px 16px; } h1 { font-size:36px; } .tb { transform:scale(.88); transform-origin:bottom; } }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Asphalt Brawl game view"></canvas>
+<canvas id="hud" aria-hidden="true"></canvas>
+
+<section id="menu" class="screen on" aria-label="Main menu">
+  <div class="panel">
+    <h1>ASPHALT BRAWL</h1>
+    <p class="tag">Motorbike combat racing across Nepal. Win the race, by any means.</p>
+    <p>Cash: <span class="cash" data-cash>Rs 0</span> &middot; Bike: <b data-bike>Street 250</b></p>
+    <div class="row">
+      <button class="primary" data-go="tracks">Race</button>
+      <button data-go="mp">Multiplayer</button>
+      <button data-go="garage">Garage</button>
+      <button data-go="help">How to play</button>
+      <button id="soundBtn" aria-pressed="true">Sound: On</button>
+    </div>
+  </div>
+</section>
+
+<section id="mp" class="screen" aria-label="Multiplayer">
+  <div class="panel">
+    <h2>Multiplayer</h2>
+    <div id="mpConnect">
+      <p>Race and fight up to 7 friends online. Create a room and share its code, or join a friend's room.</p>
+      <label class="field">Your name <input id="mpName" maxlength="16" autocomplete="nickname" placeholder="Rider"></label>
+      <label class="field">Server <input id="mpServer" inputmode="url" autocomplete="off" spellcheck="false" placeholder="wss://your-server.example"></label>
+      <div class="row"><button class="primary" id="mpCreate">Create room</button></div>
+      <div class="join">
+        <input id="mpCode" maxlength="4" autocomplete="off" spellcheck="false" placeholder="CODE" aria-label="Room code">
+        <button id="mpJoin">Join room</button>
+      </div>
+    </div>
+    <div id="mpLobby" hidden>
+      <p>Room code</p>
+      <div class="roomcode" id="mpRoomCode"></div>
+      <p>Share the code. The host picks the road and starts the race.</p>
+      <ul id="mpPlayers" aria-label="Riders in the room"></ul>
+      <label class="field">Road <select id="mpTrack"></select></label>
+      <div class="row"><button class="primary" id="mpStart">Start race</button><button id="mpLeave">Leave room</button></div>
+    </div>
+    <p id="mpStatus" role="status" aria-live="polite"></p>
+    <div class="row"><button data-go="menu" id="mpBack">Back</button></div>
+  </div>
+</section>
+
+<section id="tracks" class="screen" aria-label="Choose a road">
+  <div class="panel">
+    <h2>Choose a road</h2>
+    <div class="cards" id="trackList"></div>
+    <div class="row"><button data-go="menu">Back</button></div>
+  </div>
+</section>
+
+<section id="garage" class="screen" aria-label="Garage">
+  <div class="panel">
+    <h2>Garage</h2>
+    <p>Cash: <span class="cash" data-cash>Rs 0</span></p>
+    <div id="garageBody"></div>
+    <div class="row"><button class="primary" id="upgradeBtn">Upgrade</button><button data-go="menu">Back</button></div>
+  </div>
+</section>
+
+<section id="help" class="screen" aria-label="How to play">
+  <div class="panel">
+    <h2>How to play</h2>
+    <p>Five roads of Nepal, from the Kanyam tea hills in Ilam to the Mustang trail. Finish in the top 3 to win prize money and unlock the next road. Traffic keeps left, like the real thing. Spend cash in the garage on faster bikes.</p>
+    <p><b>Keyboard:</b> <kbd>&larr;</kbd><kbd>&rarr;</kbd> or <kbd>A</kbd><kbd>D</kbd> steer, <kbd>&uarr;</kbd>/<kbd>W</kbd> throttle, <kbd>&darr;</kbd>/<kbd>S</kbd> brake, <kbd>Z</kbd>/<kbd>J</kbd> hit left, <kbd>X</kbd>/<kbd>K</kbd> hit right, <kbd>P</kbd> pause.</p>
+    <p><b>Touch:</b> the throttle is automatic. Steer with the left buttons, brake and hit with the right ones.</p>
+    <p>Ride alongside a rival and hit them until they fall. Knock one down while they carry a club or chain and you take it. Crashes cost health. Lose all of it and you are wrecked. Crash with a cop next to you and you are busted.</p>
+    <p style="font-size:13px">Credits: Racing Superbike, Cafe Racer, Casual Man, Low Poly Cars, Farm Tractor and Tipping Trailer 3D models by <a href="https://vinish.dev/free-3d-models/" style="color:var(--accent2)" rel="noopener" target="_blank">vinish.dev</a>, licensed <a href="https://creativecommons.org/licenses/by/4.0/" style="color:var(--accent2)" rel="noopener" target="_blank">CC BY 4.0</a>. Changes: bikes recoloured; rider posed, recoloured, given sleeves, gloves and a helmet; cars, trucks and buses recoloured and given Nepali truck art and roof luggage. Everything else is made in code.</p>
+    <div class="row"><button data-go="menu">Back</button></div>
+  </div>
+</section>
+
+<section id="pause" class="screen" aria-label="Paused">
+  <div class="panel">
+    <h2>Paused</h2>
+    <div class="row"><button class="primary" id="resumeBtn">Resume</button><button id="quitBtn">Quit race</button></div>
+  </div>
+</section>
+
+<section id="results" class="screen" aria-label="Race results">
+  <div class="panel">
+    <h2 id="resTitle">Results</h2>
+    <p id="resLine"></p>
+    <table id="resTable"></table>
+    <div class="row" id="resButtons"></div>
+  </div>
+</section>
+
+<div id="touch" aria-hidden="true">
+  <div class="tb" id="tLeft">&#9664;</div>
+  <div class="tb" id="tRight">&#9654;</div>
+  <div class="tb" id="tHitL">HIT L</div>
+  <div class="tb" id="tHitR">HIT R</div>
+  <div class="tb" id="tBrake">BRAKE</div>
+</div>
+<button id="pauseBtn" aria-label="Pause">II</button>
+
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+<script type="module" src="game.js?v=10"></script>
+<noscript><p style="position:fixed;inset:auto 16px 16px">Asphalt Brawl needs JavaScript and WebGL.</p></noscript>
+<script>
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  }
+</script>
+</body>
+</html>

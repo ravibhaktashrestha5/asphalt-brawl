@@ -1,0 +1,11 @@
+{
+  "name": "asphalt-brawl-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Room server for Asphalt Brawl online multiplayer.",
+  "type": "module",
+  "main": "server.mjs",
+  "engines": { "node": ">=18" },
+  "scripts": { "start": "node server.mjs" },
+  "dependencies": { "ws": "8.18.0" }
+}

@@ -1,0 +1,43 @@
+name: Android APK
+
+# Builds a debug APK of the game on every push, so it can be installed on a
+# phone without Android Studio. Download it from the run's "Artifacts".
+on:
+  push:
+    branches: [main, development]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install and copy the web game into the Android project
+        run: |
+          npm ci
+          npm run android:sync
+
+      - name: Build debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: asphalt-brawl-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 30

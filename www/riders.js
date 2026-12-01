@@ -1,0 +1,498 @@
+// Realistic bikes and riders built from CC BY 4.0 models by vinish.dev
+// (Racing Superbike, Cafe Racer, Casual Man). The rider is posed onto the bike
+// with two-bone IK, recoloured as a leather-jacket biker, and given sleeves,
+// gloves and a full-face helmet. Models face +z; the game faces -z, so each
+// bike sits inside a group rotated by PI.
+import * as THREE from './vendor/three.module.min.js';
+import { GLTFLoader } from './vendor/jsm/loaders/GLTFLoader.js';
+import { clone as skeletonClone } from './vendor/jsm/utils/SkeletonUtils.js';
+
+const M = { ready: false };
+
+// Riding geometry per bike, in model space (+z forward, y up, metres).
+const FIT = {
+  superbike: {
+    paint: 'Paint_Orange',
+    hips: new THREE.Vector3(0, 0.95, -0.24),
+    torso: new THREE.Vector3(0, 0.58, 0.81).normalize(),
+    neck: new THREE.Vector3(0, 0.8, 0.6).normalize(),
+    grip: new THREE.Vector3(0.31, 0.86, 0.42),
+    peg: new THREE.Vector3(0.19, 0.36, -0.30),
+    elbowHint: new THREE.Vector3(1, -0.35, -0.25),
+    kneeHint: new THREE.Vector3(0.35, 0.3, 1),
+  },
+  cafe: {
+    paint: 'Paint_Green',
+    hips: new THREE.Vector3(0, 0.93, -0.36),
+    torso: new THREE.Vector3(0, 0.78, 0.62).normalize(),
+    neck: new THREE.Vector3(0, 0.92, 0.38).normalize(),
+    grip: new THREE.Vector3(0.32, 0.94, 0.31),
+    peg: new THREE.Vector3(0.19, 0.33, -0.16),
+    elbowHint: new THREE.Vector3(1, -0.5, -0.3),
+    kneeHint: new THREE.Vector3(0.4, 0.25, 1),
+  },
+};
+
+export async function loadModels(base = 'models/') {
+  const loader = new GLTFLoader();
+  const get = f => new Promise((res, rej) => loader.load(base + f, g => res(g.scene), undefined, rej));
+  const [superbike, cafe, man] = await Promise.all([get('racing-superbike.glb'), get('cafe-racer.glb'), get('casual-man.glb')]);
+  for (const s of [superbike, cafe, man]) s.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  Object.assign(M, { superbike, cafe, man, ready: true });
+}
+export const modelsReady = () => M.ready;
+
+// ---------- IK helpers ----------
+const _bp = new THREE.Vector3(), _dir = new THREE.Vector3(), _rest = new THREE.Vector3(), _pq = new THREE.Quaternion();
+const _mq = new THREE.Quaternion(), _t1 = new THREE.Vector3(), _t2 = new THREE.Vector3(), _t3 = new THREE.Vector3();
+// Rotate `bone` so that its `child` points at a world-space target.
+function aimBone(bone, child, target) {
+  bone.updateWorldMatrix(true, false);
+  _bp.setFromMatrixPosition(bone.matrixWorld);
+  _dir.subVectors(target, _bp);
+  if (_dir.lengthSq() < 1e-8) return;
+  _dir.normalize();
+  bone.parent.getWorldQuaternion(_pq);
+  _dir.applyQuaternion(_pq.invert());
+  _rest.copy(child.position).normalize();
+  bone.quaternion.setFromUnitVectors(_rest, _dir);
+  bone.updateWorldMatrix(false, true);
+}
+// Two-bone IK: returns the middle joint for root S reaching target T.
+function solve(S, T, a, b, hint, E, H) {
+  const d = _t1.subVectors(T, S);
+  let len = d.length();
+  const max = a + b - 0.002;
+  if (len > max) { d.multiplyScalar(max / len); len = max; }
+  H.copy(S).add(d);
+  d.normalize();
+  const x = (a * a - b * b + len * len) / (2 * len);
+  const h = Math.sqrt(Math.max(0, a * a - x * x));
+  const perp = _t2.copy(hint).addScaledVector(d, -hint.dot(d)).normalize();
+  E.copy(S).addScaledVector(d, x).addScaledVector(perp, h);
+}
+const worldPos = (o, v) => v.setFromMatrixPosition(o.matrixWorld);
+
+// ---------- helmet ----------
+const liveryCache = new Map();
+const isLight = c => { const k = new THREE.Color(c); return k.r * 0.3 + k.g * 0.59 + k.b * 0.11 > 0.45; };
+// Painted racing graphics, drawn on the sphere's equirectangular UVs:
+// u 0.25 is the front, 0.75 the back, 0 and 0.5 the sides; v runs top to bottom.
+function liveryTex(base, a, b) {
+  const key = base + a + b;
+  if (liveryCache.has(key)) return liveryCache.get(key);
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 256;
+  const g = c.getContext('2d'), w = 512, h = 256;
+  g.fillStyle = base; g.fillRect(0, 0, w, h);
+  // centre stripe over the crown, front to back, with thin outlines
+  for (const u of [0.25, 0.75]) {
+    g.fillStyle = b; g.fillRect(u * w - 22, 0, 44, h * 0.62);
+    g.fillStyle = a; g.fillRect(u * w - 15, 0, 30, h * 0.62);
+    g.fillStyle = base; g.fillRect(u * w - 3, 0, 6, h * 0.62);
+  }
+  // side swooshes sweeping from the back towards the visor
+  // u = 0 and u = 1 are the same (left) side, so that swoosh is drawn at both edges.
+  const swoosh = (sx, col, off) => {
+    g.fillStyle = col;
+    g.beginPath();
+    g.moveTo(sx, h * 0.5 - off);
+    g.bezierCurveTo(sx + 70, h * 0.42 - off, sx + 120, h * 0.5 - off, sx + 125, h * 0.66);
+    g.bezierCurveTo(sx + 80, h * 0.62 + off, sx + 40, h * 0.6 + off, sx, h * 0.62 + off);
+    g.bezierCurveTo(sx - 40, h * 0.6 + off, sx - 80, h * 0.62 + off, sx - 125, h * 0.66);
+    g.bezierCurveTo(sx - 120, h * 0.5 - off, sx - 70, h * 0.42 - off, sx, h * 0.5 - off);
+    g.fill();
+  };
+  for (const sx of [0, w / 2, w]) { swoosh(sx, b, 9); swoosh(sx, a, 0); }
+  // dark lower rim around the neck opening
+  g.fillStyle = '#141414'; g.fillRect(0, h * 0.8, w, h * 0.2);
+  g.fillStyle = a; g.fillRect(0, h * 0.78, w, 4);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  liveryCache.set(key, t);
+  return t;
+}
+
+// A full-face racing helmet on the head bone: livery-painted shell, chin bar,
+// tinted visor with pivot plates, vents, rear spoiler and a padded neck roll.
+function buildHelmet(head, look) {
+  const base = look.helmet;
+  const a = look.helmetA || (look.cop ? '#1d3f8f' : look.jacket);
+  const b = look.helmetB || (isLight(base) ? '#151515' : '#f2f2f2');
+  const paint = new THREE.MeshPhysicalMaterial({ map: liveryTex(base, a, b), roughness: 0.25, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.08 });
+  const plain = new THREE.MeshPhysicalMaterial({ color: base, roughness: 0.25, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.08 });
+  const accent = std(a, { roughness: 0.3 });
+  const black = std('#161616', { roughness: 0.75 });
+  const helmet = new THREE.Group();
+  helmet.position.set(0, 0.07, 0.02);
+  helmet.scale.setScalar(0.92);
+  head.add(helmet);
+  const add = (geo, mat, x, y, z, sx = 1, sy = 1, sz = 1, rx = 0) => {
+    const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.rotation.x = rx; m.castShadow = true; helmet.add(m); return m;
+  };
+  // shell, a little longer front to back and flared at the back
+  add(new THREE.SphereGeometry(0.152, 32, 22), paint, 0, 0, 0, 1, 1.04, 1.12);
+  add(new THREE.SphereGeometry(0.13, 20, 12), plain, 0, -0.065, -0.045, 1.08, 0.75, 1.05);
+  // chin bar with a vent
+  add(new THREE.SphereGeometry(0.1, 18, 10), plain, 0, -0.098, 0.075, 1.18, 0.74, 1.0);
+  add(new THREE.BoxGeometry(0.07, 0.022, 0.03), black, 0, -0.105, 0.172, 1, 1, 1, 0.3);
+  // visor: dark iridium tint, with pivot plates on the sides
+  const visor = add(new THREE.SphereGeometry(0.157, 28, 10, Math.PI / 2 - 0.95, 1.9, 1.22, 0.6),
+    std('#11161e', { roughness: 0.04, metalness: 0.95 }), 0, 0, 0, 1, 1.04, 1.12);
+  visor.castShadow = false;
+  for (const x of [-0.148, 0.148]) {
+    const p = add(new THREE.CylinderGeometry(0.024, 0.024, 0.012, 14), black, x, -0.02, 0.05);
+    p.rotation.z = Math.PI / 2;
+  }
+  // top vents and rear spoiler
+  for (const x of [-0.035, 0.035]) add(new THREE.BoxGeometry(0.03, 0.014, 0.05), black, x, 0.152, 0.06, 1, 1, 1, -0.35);
+  add(new THREE.BoxGeometry(0.12, 0.016, 0.06), accent, 0, 0.104, -0.116, 1, 1, 1, -0.78);   // lies along the shell
+  // padded neck roll
+  const roll = new THREE.Mesh(new THREE.TorusGeometry(0.112, 0.024, 8, 26).rotateX(Math.PI / 2), black);
+  roll.position.set(0, -0.135, -0.01); roll.scale.set(1, 1, 1.15);
+  helmet.add(roll);
+  return helmet;
+}
+
+const BONES = ['Hips', 'Spine', 'Chest', 'Neck', 'Head', 'UpperArm_L', 'LowerArm_L', 'Hand_L', 'UpperArm_R', 'LowerArm_R', 'Hand_R', 'UpperLeg_L', 'LowerLeg_L', 'Foot_L', 'UpperLeg_R', 'LowerLeg_R', 'Foot_R'];
+
+// ---------- build ----------
+const CAP = new THREE.CapsuleGeometry(1, 1, 4, 10);
+function attachAlong(bone, child, geo, mat, radius, inset = 0) {
+  const len = child.position.length();
+  const dir = child.position.clone().normalize();
+  const m = new THREE.Mesh(geo, mat);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  m.position.copy(dir).multiplyScalar(len / 2);
+  m.scale.set(radius, Math.max(0.01, (len - inset) / 2 - radius), radius);
+  m.castShadow = true;
+  bone.add(m);
+  return m;
+}
+function std(color, o = {}) { return new THREE.MeshStandardMaterial(Object.assign({ color }, o)); }
+
+export function makeBikeGLB(look) {
+  const kind = look.variant === 'cafe' ? 'cafe' : 'superbike';
+  const fit = FIT[kind];
+  const g = new THREE.Group(), lean = new THREE.Group(), model = new THREE.Group();
+  g.add(lean); lean.add(model); model.rotation.y = Math.PI;
+
+  // bike, with a per-rider paint colour and its own tail lamp for brake glow
+  const bike = M[kind].clone(true);
+  const swap = new Map();
+  let tail = null;
+  bike.traverse(o => {
+    if (!o.isMesh) return;
+    const pick = m => {
+      if (swap.has(m)) return swap.get(m);
+      let r = m;
+      if (m.name === fit.paint || m.name === 'Paint_Cream') { r = m.clone(); r.color.set(m.name === 'Paint_Cream' ? '#e9e2d0' : look.bike); }
+      else if (m.name === 'Lamp_Red') { r = m.clone(); r.emissive = new THREE.Color('#3a0000'); tail = r; }
+      swap.set(m, r);
+      return r;
+    };
+    o.material = Array.isArray(o.material) ? o.material.map(pick) : pick(o.material);
+  });
+  model.add(bike);
+  const wheels = ['Wheel_Front', 'Wheel_Rear'].map(n => { const w = bike.getObjectByName(n); return { o: w, rest: w.rotation.x }; });
+  const stand = bike.getObjectByName('Side_Stand');
+  if (stand) stand.visible = false;
+  let light = null;
+  if (look.cop) {
+    light = std('#ff2b2b', { emissive: '#ff2b2b', emissiveIntensity: 1.5 });
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.07, 0.1), light);
+    bar.position.set(0, 1.07, -0.62);
+    model.add(bar);
+  }
+
+  // rider
+  const rider = skeletonClone(M.man);
+  model.add(rider);
+  const jacket = std(look.jacket, { roughness: 0.48, metalness: 0.05 });
+  const boots = std('#151515', { roughness: 0.55 });
+  const glove = std('#121212', { roughness: 0.5 });
+  rider.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.frustumCulled = false;   // skinned bounds stay at the rest pose
+    const n = o.material.name;
+    if (n === 'Tee_Navy') { const m = o.material.clone(); m.color.set(look.jacket); m.roughness = 0.48; m.metalness = 0.05; o.material = m; }
+    else if (n === 'Sneaker_White' || n === 'Sole_White') o.material = boots;
+    else if (n === 'Denim' && look.pants) { const m = o.material.clone(); m.color.set(look.pants).lerp(new THREE.Color('#ffffff'), 0.55); o.material = m; }
+  });
+  const B = n => rider.getObjectByName(n);
+  const bones = {};
+  for (const n of BONES) bones[n] = B(n);
+  const rest = new Map(BONES.map(n => [bones[n], bones[n].quaternion.clone()]));
+  const hipsRest = bones.Hips.position.clone();
+  // When the rider comes off, the body moves into this group, which follows
+  // the bike's spot on the road but not its lean.
+  const free = new THREE.Group(), pivot = new THREE.Group();
+  free.rotation.y = Math.PI;
+  g.add(free); free.add(pivot);
+
+  // leather sleeves over the T-shirt arms, gloves, full-face helmet
+  for (const s of ['L', 'R']) {
+    attachAlong(bones['UpperArm_' + s], bones['LowerArm_' + s], CAP, jacket, 0.066);
+    attachAlong(bones['LowerArm_' + s], bones['Hand_' + s], CAP, jacket, 0.056, 0.02);
+    const h = bones['Hand_' + s], dir = h.position.clone().normalize();
+    const gl = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), glove);
+    gl.scale.set(0.048, 0.05, 0.048); gl.position.copy(dir).multiplyScalar(0.05); gl.castShadow = true;
+    h.add(gl);
+  }
+  const head = bones.Head;
+  buildHelmet(head, look);
+
+  // weapons held in the swinging hand, pointing along the forearm
+  const weapons = {};
+  const mkWeapon = (geo, mat, len) => {
+    const out = {};
+    for (const s of ['L', 'R']) {
+      const h = bones['Hand_' + s], dir = h.position.clone().normalize();
+      const w = new THREE.Mesh(geo, mat);
+      w.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      w.position.copy(dir).multiplyScalar(0.06 + len / 2);
+      w.visible = false; w.castShadow = true;
+      h.add(w);
+      out[s] = w;
+    }
+    return out;
+  };
+  weapons.club = mkWeapon(new THREE.CylinderGeometry(0.032, 0.02, 0.66, 10), std('#7a4a22', { roughness: 0.7 }), 0.66);
+  weapons.baton = mkWeapon(new THREE.CylinderGeometry(0.022, 0.022, 0.55, 10), std('#111111', { roughness: 0.4 }), 0.55);
+  const chainGeo = (() => {
+    const parts = [];
+    for (let i = 0; i < 9; i++) {
+      const t = new THREE.TorusGeometry(0.03, 0.009, 6, 10);
+      if (i % 2) t.rotateY(Math.PI / 2);
+      t.translate(0, -0.36 + i * 0.075, 0);
+      parts.push(t);
+    }
+    return mergeSimple(parts);
+  })();
+  weapons.chain = mkWeapon(chainGeo, std('#b9bdc3', { roughness: 0.25, metalness: 1 }), 0.7);
+
+  const u = { glb: true, lean, model, rider, bones, fit, wheels, tail, light, weapons, armK: -1, armSide: 0, rest, hipsRest, free, pivot, mode: 'bike' };
+  g.userData = u;
+  poseStatic(u);
+  poseArms(u, 0, 0);
+  return g;
+}
+
+function mergeSimple(geos) {
+  let n = 0;
+  const list = geos.map(g => { const c = g.index ? g.toNonIndexed() : g; n += c.attributes.position.count; return c; });
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
+  let o = 0;
+  for (const c of list) { pos.set(c.attributes.position.array, o * 3); nor.set(c.attributes.normal.array, o * 3); o += c.attributes.position.count; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  return g;
+}
+
+const _S = new THREE.Vector3(), _E = new THREE.Vector3(), _H = new THREE.Vector3(), _T = new THREE.Vector3(), _hint = new THREE.Vector3();
+function toWorld(u, v, out) { return u.model.localToWorld(out.copy(v)); }
+function dirWorld(u, v, out) { u.model.getWorldQuaternion(_mq); return out.copy(v).applyQuaternion(_mq); }
+
+// Seat the rider: hips on the seat, back bent over the tank, feet on the pegs.
+function poseStatic(u) {
+  const { bones: b, fit } = u;
+  u.lean.updateWorldMatrix(true, true);
+  b.Hips.position.copy(fit.hips);
+  b.Hips.updateWorldMatrix(true, true);
+  const torso = dirWorld(u, fit.torso, new THREE.Vector3());
+  worldPos(b.Spine, _S);
+  aimBone(b.Spine, b.Chest, _T.copy(_S).add(torso));
+  worldPos(b.Chest, _S);
+  aimBone(b.Chest, b.Neck, _T.copy(_S).add(torso));
+  worldPos(b.Neck, _S);
+  aimBone(b.Neck, b.Head, _T.copy(_S).add(dirWorld(u, fit.neck, _t3)));
+  for (const [s, sx] of [['L', 1], ['R', -1]]) {
+    const up = b['UpperLeg_' + s], lo = b['LowerLeg_' + s], ft = b['Foot_' + s];
+    worldPos(up, _S);
+    const peg = toWorld(u, _t3.set(fit.peg.x * sx, fit.peg.y, fit.peg.z), new THREE.Vector3());
+    const hint = dirWorld(u, _t3.set(fit.kneeHint.x * sx, fit.kneeHint.y, fit.kneeHint.z), _hint);
+    solve(_S, peg, lo.position.length(), ft.position.length(), hint, _E, _H);
+    aimBone(up, lo, _E);
+    aimBone(lo, ft, _H);
+  }
+}
+
+// Hands on the grips; the swinging arm reaches out to the side.
+export function poseArms(u, swingSide, k) {
+  const key = swingSide * 10 + Math.round(k * 20);
+  if (key === u.armKey) return;
+  u.armKey = key;
+  const { bones: b, fit } = u;
+  u.lean.updateWorldMatrix(true, false);
+  u.model.updateWorldMatrix(false, false);
+  for (const [s, sx, side] of [['L', 1, -1], ['R', -1, 1]]) {
+    // model +x is the rider's left hand; after the PI turn that is the game's left side (-1)
+    const up = b['UpperArm_' + s], lo = b['LowerArm_' + s], hd = b['Hand_' + s];
+    up.parent.updateWorldMatrix(true, false);
+    up.updateWorldMatrix(false, false);
+    worldPos(up, _S);
+    const grip = _t3.set(fit.grip.x * sx, fit.grip.y, fit.grip.z);
+    let hintV = _hint.set(fit.elbowHint.x * sx, fit.elbowHint.y, fit.elbowHint.z);
+    if (side === swingSide && k > 0) {
+      grip.lerp(_t2.set(0.9 * sx, 1.32, 0.05), k);
+      hintV = _hint.set(0.3 * sx, 1, -0.6);
+    }
+    const target = toWorld(u, grip, new THREE.Vector3());
+    const hint = dirWorld(u, hintV, new THREE.Vector3());
+    solve(_S, target, lo.position.length(), hd.position.length(), hint, _E, _H);
+    aimBone(up, lo, _E);
+    aimBone(lo, hd, _H);
+  }
+}
+
+// ---------- off the bike: crash falls and pedestrians ----------
+// Take the rider off the bike into the free group (pose with poseFallen).
+export function detachRider(u) {
+  if (u.mode === 'free') return;
+  u.mode = 'free';
+  u.model.remove(u.rider);
+  u.pivot.add(u.rider);
+  u.rider.position.set(0, -u.hipsRest.y, 0);
+  for (const kind in u.weapons) for (const sd of ['L', 'R']) u.weapons[kind][sd].visible = false;
+}
+// Put the rider back in the saddle.
+export function attachRider(u) {
+  if (u.mode !== 'free' || u.ped) return;
+  u.mode = 'bike';
+  u.pivot.remove(u.rider);
+  u.model.add(u.rider);
+  u.rider.position.set(0, 0, 0);
+  for (const [b, q] of u.rest) b.quaternion.copy(q);
+  poseStatic(u);
+  u.armKey = null;
+  poseArms(u, 0, 0);
+}
+
+const _q2 = new THREE.Quaternion(), _hv = new THREE.Vector3(), _tv = new THREE.Vector3(), _sv = new THREE.Vector3();
+const _eh = new THREE.Vector3(), _kh = new THREE.Vector3();
+const HANDS = [new THREE.Vector3(), new THREE.Vector3()], FEET = [new THREE.Vector3(), new THREE.Vector3()];
+// Rest pose for the spine and head, then hands and feet onto targets (in the
+// body's own space: +x its left, +z its front, feet on y = 0 when standing).
+function poseBody(u, elbow, knee) {
+  const { bones: b, rider } = u;
+  for (const [bone, q] of u.rest) bone.quaternion.copy(q);
+  b.Hips.position.copy(u.hipsRest);
+  rider.updateWorldMatrix(true, true);
+  rider.getWorldQuaternion(_q2);
+  const limb = (up, lo, end, target, hint) => {
+    up.updateWorldMatrix(true, false);
+    worldPos(up, _sv);
+    const T = rider.localToWorld(_tv.copy(target));
+    solve(_sv, T, lo.position.length(), end.position.length(), _hv.copy(hint).applyQuaternion(_q2), _E, _H);
+    aimBone(up, lo, _E);
+    aimBone(lo, end, _H);
+  };
+  [['L', 1], ['R', -1]].forEach(([s, sx], i) => {
+    limb(b['UpperArm_' + s], b['LowerArm_' + s], b['Hand_' + s], HANDS[i], _eh.set(elbow.x * sx, elbow.y, elbow.z));
+    limb(b['UpperLeg_' + s], b['LowerLeg_' + s], b['Foot_' + s], FEET[i], _kh.set(knee.x * sx, knee.y, knee.z));
+  });
+}
+const ELBOW_OUT = new THREE.Vector3(0.6, -0.2, -1), ELBOW_DOWN = new THREE.Vector3(0.25, 0, -1), KNEE = new THREE.Vector3(0.1, 0, 1);
+const smooth = k => k * k * (3 - 2 * k);
+const mix = (a, b, k) => a + (b - a) * k;
+
+// Pose a body off the bike. st.stage is one of
+//   tumble (thrown, k 0..1), lie, getup (k), walk (st.walk = stride phase),
+//   lift (bending to pick the bike up, k), stand.
+// st.x / st.z place it in the bike's free space (+z ahead, +x to the left),
+// st.yaw turns it (0 = facing ahead), st.dir is the side it was thrown to.
+export function poseFallen(u, st) {
+  detachRider(u);
+  const hy = u.hipsRest.y, k = Math.min(1, Math.max(0, st.k || 0));
+  let y = hy, pitch = 0, roll = 0, elbow = ELBOW_DOWN;
+  const spread = () => {
+    for (let i = 0; i < 2; i++) { const sx = i ? -1 : 1; HANDS[i].set(sx * 0.78, hy + 0.5, 0.05); FEET[i].set(sx * 0.2, 0.02, 0.12); }
+    elbow = ELBOW_OUT;
+  };
+  const stand = (ground, w, stride) => {
+    for (let i = 0; i < 2; i++) {
+      const sx = i ? -1 : 1, s = i ? -1 : 1;
+      FEET[i].set(sx * 0.11, ground + 0.08 + Math.max(0, s * Math.cos(w)) * 0.09 * stride, s * Math.sin(w) * 0.3 * stride);
+      HANDS[i].set(sx * 0.21, hy - 0.1, -s * Math.sin(w) * 0.24 * stride);
+    }
+  };
+  switch (st.stage) {
+    case 'tumble': {
+      // st.flips: whole somersaults before landing on the back (riders 1, people on foot 0)
+      const flips = st.flips ?? 1, hop = st.hop ?? 0.7;
+      pitch = -(0.5 + 2 * flips) * Math.PI * smooth(k);
+      roll = Math.sin(k * Math.PI) * 0.5 * (st.dir || 1);
+      y = mix(hy * 0.8, 0.15, k) + Math.sin(k * Math.PI) * hop;
+      spread();
+      break;
+    }
+    case 'lie':
+      pitch = -Math.PI / 2; y = 0.15;
+      spread();
+      break;
+    case 'getup': {
+      const e = smooth(k);
+      pitch = -Math.PI / 2 * (1 - Math.min(1, e * 1.7));
+      y = mix(0.15, hy, e);
+      const ground = hy - y;
+      for (let i = 0; i < 2; i++) { const sx = i ? -1 : 1; FEET[i].set(sx * 0.13, ground + 0.08, 0.18 * (1 - e)); HANDS[i].set(sx * 0.3, ground + 0.2 + e * 0.6, 0.3 * (1 - e)); }
+      break;
+    }
+    case 'walk':
+      y = hy - 0.03 + Math.abs(Math.sin(st.walk || 0)) * 0.04;
+      stand(hy - y, st.walk || 0, 1);
+      break;
+    case 'lift':
+      y = hy - 0.14 * (1 - k);
+      stand(hy - y, 0, 0);
+      for (let i = 0; i < 2; i++) HANDS[i].set((i ? -1 : 1) * 0.22, 0.78 + 0.22 * k, 0.42);
+      break;
+    default:
+      stand(0, 0, 0);
+  }
+  u.pivot.position.set(st.x || 0, y, st.z || 0);
+  u.pivot.rotation.set(pitch, st.yaw || 0, roll, 'YXZ');
+  poseBody(u, elbow, KNEE);
+}
+
+// ---------- pedestrians ----------
+let topi = null;
+function topiTex() {
+  if (topi) return topi;
+  const c = document.createElement('canvas'); c.width = 128; c.height = 32;
+  const g = c.getContext('2d'), cols = ['#b3261e', '#1f5fd1', '#1f9d4c', '#f6c623', '#f4f4f4', '#6e2c00'];
+  g.fillStyle = '#2a2a2a'; g.fillRect(0, 0, 128, 32);
+  for (let i = 0; i < 40; i++) { g.fillStyle = cols[i % cols.length]; g.fillRect((i * 37) % 128, (i * 13) % 28, 6, 4); }
+  topi = new THREE.CanvasTexture(c); topi.colorSpace = THREE.SRGBColorSpace;
+  return topi;
+}
+// A person on foot, built from the same model: own shirt and trousers, and a
+// dhaka topi for some. Pose it with poseFallen(u, { stage: 'walk' | 'stand' }).
+export function makePedestrian(look) {
+  const g = new THREE.Group(), free = new THREE.Group(), pivot = new THREE.Group();
+  free.rotation.y = Math.PI;
+  g.add(free); free.add(pivot);
+  const rider = skeletonClone(M.man);
+  rider.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = true; o.frustumCulled = false;
+    const n = o.material.name;
+    if (n === 'Tee_Navy') { const m = o.material.clone(); m.color.set(look.shirt); o.material = m; }
+    else if (n === 'Denim') { const m = o.material.clone(); m.color.set(look.pants); o.material = m; }
+  });
+  pivot.add(rider);
+  const bones = {};
+  for (const n of BONES) bones[n] = rider.getObjectByName(n);
+  const rest = new Map(BONES.map(n => [bones[n], bones[n].quaternion.clone()]));
+  const hipsRest = bones.Hips.position.clone();
+  rider.position.y = -hipsRest.y;
+  if (look.topi) {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.096, 0.1, 16), new THREE.MeshStandardMaterial({ map: topiTex(), roughness: 0.8 }));
+    cap.position.set(0, 0.155, -0.005); cap.rotation.x = -0.12; cap.scale.z = 1.12;
+    bones.Head.add(cap);
+  }
+  g.userData = { ped: true, rider, bones, rest, hipsRest, free, pivot, mode: 'free', weapons: {} };
+  return g;
+}

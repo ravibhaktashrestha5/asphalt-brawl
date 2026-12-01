@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Asphalt Brawl</string>
+    <string name="title_activity_main">Asphalt Brawl</string>
+    <string name="package_name">com.ekrasunya.asphaltbrawl</string>
+    <string name="custom_url_scheme">com.ekrasunya.asphaltbrawl</string>
+</resources>

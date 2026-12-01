@@ -1,0 +1,8 @@
+{
+  "appId": "com.ekrasunya.asphaltbrawl",
+  "appName": "Asphalt Brawl",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#14110f"
+  }
+}
