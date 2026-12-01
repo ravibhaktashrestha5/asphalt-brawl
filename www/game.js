@@ -1270,7 +1270,7 @@ function crash(dmg) {
   const p = player;
   if (p.crash > 0) return;
   p.crash = 3.6; p.hp = Math.max(0, p.hp - dmg); p.calm = 0; p.crashDir = Math.random() < 0.5 ? -1 : 1;
-  p.speed *= 0.55; p.swing = 0; shake = 1; flash = 0.3;
+  p.speed *= 0.55; p.swing = 0; p.hop = 0; shake = 1; flash = 0.3;
   Snd.crash();
   msg(p.hp <= 0 ? 'WRECKED!' : 'CRASH!');
   if (p.weapon !== 'fists' && Math.random() < 0.5) { p.weapon = 'fists'; msg('You dropped your weapon'); }
@@ -1283,7 +1283,8 @@ function runOver(r) {
   Snd.hit();
   r.runT = 1.2;
   r.fallFrom = f ? { d: f.rd, x: f.rx } : null;           // thrown again from where the body was
-  r.crashDir = p.x > (f ? f.rx : r.x) ? -1 : 1;
+  r.crashDir = f ? f.dir : (p.x > r.x ? -1 : 1);            // the bike stays on the side it lies on
+  r.yawFrom = f ? f.yaw : 0;                               // and keeps its spin angle
   r.down = r.cop ? 6 : 4.5;
   r.speed = Math.max(r.speed, p.speed * 0.35);            // the bike gets shoved along too
   r.fall = null;
@@ -1622,8 +1623,9 @@ function updateFall(e, u, dt) {
   if (f && left > f.last + 0.05) f = null;                // a new fall began before the last one ended
   if (!f) {
     const from = e.fallFrom || { d: e.d, x: e.x };
-    e.fallFrom = null;
-    f = e.fall = { total: left, bd0: e.d, d0: from.d, x0: from.x, rd: from.d, rx: from.x, v: Math.max(e.speed * 1.1, BASE_MAX * 0.3), dir: e.crashDir || 1, yaw: 0, w0: null, walked: 0, face: 0 };
+    const yaw0 = e.yawFrom || 0;
+    e.fallFrom = e.yawFrom = null;
+    f = e.fall = { total: left, bd0: e.d, d0: from.d, x0: from.x, rd: from.d, rx: from.x, v: Math.max(e.speed * 1.1, BASE_MAX * 0.3), dir: e.crashDir || 1, yaw: yaw0, yaw0, w0: null, walked: 0, face: 0 };
   }
   f.last = left;
   const T = f.total, tt = Math.max(0, T - left);
@@ -1654,7 +1656,7 @@ function updateFall(e, u, dt) {
   } else stage = 'mount';
   // the bike: slides and spins while moving, then is lifted upright
   const up = stage === 'mount' ? 1 : stage === 'lift' ? k * k * (3 - 2 * k) : 0;
-  if (up === 0) f.yaw = 3 * f.dir * (e.d - f.bd0) / BASE_MAX;  // spins while it slides
+  if (up === 0) f.yaw = f.yaw0 + 3 * f.dir * (e.d - f.bd0) / BASE_MAX;  // spins while it slides
   else f.yaw = Math.atan2(Math.sin(f.yaw), Math.cos(f.yaw)) * (1 - up);
   u.lean.rotation.set(0, f.yaw, f.dir * 1.35 * (1 - up));
   u.lean.position.x = 0;
