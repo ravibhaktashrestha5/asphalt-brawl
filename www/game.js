@@ -971,7 +971,7 @@ function resetPlayer() {
   const b = BIKES[save.bike];
   Object.assign(player, mp.look || PLAYER_LOOK, {
     d: startD, x: 0, speed: 0, max: BASE_MAX * b.top, acc: (BASE_MAX / 4.2) * b.acc, hp: 100,
-    crash: 0, ang: 0, crashDir: 1, swing: 0, side: 1, hit: false, weapon: 'fists', lean: 0, steer: 0, inv: 0, ko: 0, name: 'You', fall: null,
+    crash: 0, ang: 0, crashDir: 1, swing: 0, side: 1, hit: false, weapon: 'fists', lean: 0, steer: 0, inv: 0, ko: 0, name: 'You', fall: null, hop: 0,
   });
 }
 function spawnActors() {
@@ -1276,6 +1276,19 @@ function crash(dmg) {
   if (p.weapon !== 'fists' && Math.random() < 0.5) { p.weapon = 'fists'; msg('You dropped your weapon'); }
   if (cop.active && !cop.down && Math.abs(cop.d - p.d) < SEG * 10) cop.arrest = true;
 }
+const HOP = 0.55;
+function runOver(r) {
+  const p = player, f = r.fall;
+  p.hop = HOP; p.speed *= 0.88; shake = Math.max(shake, 0.6);
+  Snd.hit();
+  r.runT = 1.2;
+  r.fallFrom = f ? { d: f.rd, x: f.rx } : null;           // thrown again from where the body was
+  r.crashDir = p.x > (f ? f.rx : r.x) ? -1 : 1;
+  r.down = r.cop ? 6 : 4.5;
+  r.speed = Math.max(r.speed, p.speed * 0.35);            // the bike gets shoved along too
+  r.fall = null;
+  msg(`RAN OVER ${r.cop ? 'THE COP' : r.name.toUpperCase()}!`);
+}
 function knockDown(t, byPlayer) {
   t.down = t.cop ? 6 : 4.5; t.ang = 0; t.crashDir = Math.random() < 0.5 ? -1 : 1; t.speed *= 0.35; t.swing = 0;
   if (!byPlayer) return;
@@ -1370,6 +1383,7 @@ function updatePlayer(dt) {
   p.calm = (p.calm || 0) + dt;
   if (p.calm > 5 && p.crash <= 0 && p.hp > 0) p.hp = Math.min(100, p.hp + 1.5 * dt);
   if (p.swing > 0) { p.swing -= dt; if (!p.hit && p.swing < 0.17) { p.hit = true; playerStrike(); } }
+  if (p.hop > 0) p.hop = Math.max(0, p.hop - dt);
   if (p.crash > 0) {
     p.crash -= dt;
     p.ang += dt * (4 + pct * 6) * p.crashDir;
@@ -1412,6 +1426,17 @@ function updatePlayer(dt) {
       const s = Math.sign(p.x - r.x) || 1;
       p.x += s * 0.015; r.x -= s * 0.015;
       if (dz > 0 && p.speed > r.speed) p.speed = r.speed * 0.97;
+    }
+  }
+  // Riding into a downed rider or their bike: hop over it and keep going,
+  // and they get knocked down again from wherever they were.
+  const downed = cop.active ? rivals.concat([cop]) : rivals;
+  for (const r of downed) if (r.runT > 0) r.runT -= dt;
+  if (p.hop <= 0 && p.speed > p.max * 0.15) {
+    const near = (d, x) => Math.abs(d - p.d) * MZ < 1.3 && Math.abs(x - p.x) * MX < 0.7;
+    for (const r of downed) {
+      if (r.remote || !(r.down > 0) || r.runT > 0) continue;
+      if (near(r.d, r.x) || (r.fall && near(r.fall.rd, r.fall.rx))) { runOver(r); break; }
     }
   }
   if (p.inv <= 0) {
@@ -1595,7 +1620,11 @@ function updateFall(e, u, dt) {
   if (left <= 0) { if (e.fall) { e.fall = null; attachRider(u); } return false; }
   let f = e.fall;
   if (f && left > f.last + 0.05) f = null;                // a new fall began before the last one ended
-  if (!f) f = e.fall = { total: left, d0: e.d, x0: e.x, rd: e.d, rx: e.x, v: Math.max(e.speed * 1.1, BASE_MAX * 0.3), dir: e.crashDir || 1, yaw: 0, w0: null, walked: 0, face: 0 };
+  if (!f) {
+    const from = e.fallFrom || { d: e.d, x: e.x };
+    e.fallFrom = null;
+    f = e.fall = { total: left, bd0: e.d, d0: from.d, x0: from.x, rd: from.d, rx: from.x, v: Math.max(e.speed * 1.1, BASE_MAX * 0.3), dir: e.crashDir || 1, yaw: 0, w0: null, walked: 0, face: 0 };
+  }
   f.last = left;
   const T = f.total, tt = Math.max(0, T - left);
   const tMount = T - FALL.mount, tLift = tMount - FALL.lift, tWalk = tLift - FALL.walk, tGet = Math.max(0.3, tWalk - FALL.getup);
@@ -1625,7 +1654,7 @@ function updateFall(e, u, dt) {
   } else stage = 'mount';
   // the bike: slides and spins while moving, then is lifted upright
   const up = stage === 'mount' ? 1 : stage === 'lift' ? k * k * (3 - 2 * k) : 0;
-  if (up === 0) f.yaw = 3 * f.dir * (e.d - f.d0) / BASE_MAX;   // spins while it slides
+  if (up === 0) f.yaw = 3 * f.dir * (e.d - f.bd0) / BASE_MAX;  // spins while it slides
   else f.yaw = Math.atan2(Math.sin(f.yaw), Math.cos(f.yaw)) * (1 - up);
   u.lean.rotation.set(0, f.yaw, f.dir * 1.35 * (1 - up));
   u.lean.position.x = 0;
@@ -1641,10 +1670,12 @@ function poseBike(e, isPlayer, dt = STEP) {
   trackPos(e.d, e.x, _a);
   m.position.set(_a.x, _a.y + 0.03, _a.z);
   m.rotation.set(0, -_a.h, 0);
+  const hk = e.hop > 0 ? 1 - e.hop / HOP : -1;
+  if (hk >= 0) m.position.y += Math.sin(hk * Math.PI) * 0.55;   // hopping over a downed bike
   const u = m.userData, down = (e.crash || 0) > 0 || (e.down || 0) > 0;
   if (u.glb && updateFall(e, u, dt)) return;
   if (down) { u.lean.rotation.set(0, e.ang * 0.4, clamp(e.crashDir * 1.35, -1.4, 1.4)); u.lean.position.x = Math.sin(e.ang) * 0.4; }
-  else { u.lean.rotation.set(0, 0, -(e.lean || 0) + (e.wob > 0 ? Math.sin(e.wob * 50) * 0.08 : 0)); u.lean.position.x = 0; }
+  else { u.lean.rotation.set(hk >= 0 ? Math.sin(hk * Math.PI * 2) * 0.14 : 0, 0, -(e.lean || 0) + (e.wob > 0 ? Math.sin(e.wob * 50) * 0.08 : 0)); u.lean.position.x = 0; }
   const spin = (e.d * MZ) / 0.3;
   if (u.glb) {
     for (const w of u.wheels) w.o.rotation.x = w.rest + spin;
@@ -2119,7 +2150,7 @@ requestAnimationFrame(loop);
 // Debug hook for automated checks.
 window.__ab = {
   get state() { return state; }, player, startRace, input, cop, save, mp,
-  get rivals() { return rivals; }, get cars() { return cars; }, get segs() { return segs; }, crash, get peds() { return peds; },
+  get rivals() { return rivals; }, get cars() { return cars; }, get segs() { return segs; }, crash, runOver, get peds() { return peds; },
   step(n) { for (let i = 0; i < n; i++) update(STEP); render(STEP); },
   tick(n) { for (let i = 0; i < n; i++) update(STEP); },
   info() { return renderer.info.render; },
