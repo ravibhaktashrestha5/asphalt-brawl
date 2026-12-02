@@ -1,5 +1,7 @@
 # Asphalt Brawl
 
+**Play it in your browser:** https://ravibhaktashrestha5.github.io/asphalt-brawl/ (Android APK on the [Releases](https://github.com/ravibhaktashrestha5/asphalt-brawl/releases) page).
+
 Motorbike combat racing across Nepal, in real 3D. Race seven rivals, knock them off their bikes, dodge trucks and buses (traffic keeps left) and outrun the traffic police.
 
 Original game. Scenery and textures are generated in code (Three.js and canvas).
@@ -46,7 +48,7 @@ npm run vendor
 npm run dev
 ```
 
-Open http://localhost:5181. To publish, upload the contents of `www/` to any static host (GitHub Pages, Hostinger). The page metadata assumes `https://ravibhaktashrestha5.github.io/asphalt-brawl/`; change the canonical and `og:` URLs in `www/index.html` if it lives elsewhere.
+Open http://localhost:5181. Every push to `main` publishes `www/` to GitHub Pages (`.github/workflows/pages.yml`). It can also be uploaded to any static host (Hostinger). The page metadata assumes `https://ravibhaktashrestha5.github.io/asphalt-brawl/`; change the canonical and `og:` URLs in `www/index.html` if it lives elsewhere.
 
 ## Android
 
