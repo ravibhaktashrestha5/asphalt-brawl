@@ -229,7 +229,7 @@ const TIER = [
   { kind: 'sport', plate: '1200', wheel: '#c9a227', second: '#141517', gloss: true, wings: true, glow: true, fatRear: true },
   // Supersport 1250RR: the same real sport bike as the Hyper, in race-replica
   // colours (your paint with white), black wheels and its own exhaust in titanium
-  { kind: 'sport', wheel: '#141518', gloss: true, fatRear: true, exhaust: '#b8bcc2', smoke: true, caliper: '#c9a227', headlight: true, underglow: true, wheelLights: true, decal: '1250RR', raceScreen: true, aero: true, unicorn: true, twinExhaust: true },
+  { kind: 'sport', wheel: '#141518', gloss: true, fatRear: true, exhaust: '#b8bcc2', smoke: true, caliper: '#c9a227', headlight: true, underglow: true, wheelLights: true, decal: '1250RR', raceScreen: true, aero: true, unicorn: true, twinExhaust: true, raceFace: true },
 ];
 const plateCache = new Map();
 function plateTex(text, color) {
@@ -404,6 +404,14 @@ function bodyStrip(model, body, x, z0, z1, mat, width, steps = 12) {
     seg.userData.own = true;
     model.add(seg);
   }
+}
+// Where the nose's front surface is at x, y (found with a ray from ahead).
+function frontSurface(model, body, x, y) {
+  model.updateMatrixWorld(true);
+  _rf.set(x, y, 2).applyMatrix4(model.matrixWorld);
+  _ray.set(_rf, _rd.set(0, 0, -1).transformDirection(model.matrixWorld));
+  const hit = _ray.intersectObject(body, true)[0];
+  return hit ? model.worldToLocal(hit.point.clone()) : null;
 }
 // Where the bodywork's outer surface is at height y and position z, on one side.
 function sideSurface(model, body, side, y, z) {
@@ -700,6 +708,32 @@ function addTierParts(model, tier, look, body) {
       g.translate(0, -0.961, -0.744); g.scale(1.04, 1.32, 1.32); g.translate(0, 0.961, 0.744);
       o.geometry = g; o.userData.own = true;
     });
+  }
+  if (tier.raceFace) {
+    // its own face: angled LED eyes, a central ram-air intake and a carbon chin splitter
+    const drl = new THREE.MeshStandardMaterial({ color: lightCol, emissive: lightCol, emissiveIntensity: 3 });
+    for (const sx of [-1, 1]) for (const [x, y, len, tilt] of [[0.12, 0.9, 0.11, 0.42], [0.155, 0.85, 0.07, 0.2]]) {
+      const p = frontSurface(model, body, sx * x, y);
+      if (!p) continue;
+      const e = new THREE.Mesh(new THREE.BoxGeometry(len, 0.012, 0.012), drl);
+      e.position.set(p.x, p.y, p.z + 0.006); e.rotation.z = sx * tilt; e.userData.own = true;
+      model.add(e);
+    }
+    const intake = frontSurface(model, body, 0, 0.8);
+    if (intake) {
+      const r = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, 0.03), std('#0b0b0c', { roughness: 0.8 }));
+      r.position.set(0, intake.y, intake.z - 0.005); r.userData.own = true;
+      model.add(r);
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(0.112, 0.06, 0.02), std(lightCol, { metalness: 0.5, roughness: 0.3 }));
+      rim.position.set(0, intake.y, intake.z - 0.012); rim.userData.own = true;
+      model.add(rim);
+    }
+    const chin = frontSurface(model, body, 0, 0.58);
+    if (chin) {
+      const sp = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.014, 0.13), std('#141517', { roughness: 0.3, metalness: 0.4 }));
+      sp.position.set(0, 0.56, chin.z - 0.02); sp.rotation.x = 0.12; sp.castShadow = true; sp.userData.own = true;
+      model.add(sp);
+    }
   }
   if (tier.aero) {
     // two carbon winglets per side, set flush onto the fairing
