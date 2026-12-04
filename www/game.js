@@ -2,7 +2,7 @@
 // Real 3D (Three.js) with procedurally generated textures. All art is made in code.
 import * as THREE from './vendor/three.module.min.js';
 import { loadModels, modelsReady, makeBikeGLB, poseArms, poseFallen, attachRider, makePedestrian, ensureBike, tierKind, bikeLoaded } from './riders.js';
-import { Net, defaultServer } from './net.js';
+import { Net, defaultServer, serverUrl, findLanServer, isNative } from './net.js';
 import { setPlateZone } from './plates.js';
 import { loadVehicles, vehiclesReady, makeVehicleGLB, pickModel } from './vehicles.js';
 
@@ -1313,8 +1313,12 @@ function startRace(idx, room) {
   const R = rng(Date.now() & 0xffff);
   const gridD = i => startD - SEG * 2.6 * (i >> 1), gridX = i => (i % 2 ? 0.42 : -0.42);
   if (room) {
+    const bots = room.bots || [], hostBots = room.botHost === mp.net.id;
+    mp.humans = room.grid.length - bots.length;
     rivals = room.grid.filter(id => id !== mp.net.id).map(id => {
-      const pl = mp.players.find(q => q.id === id) || { name: 'Rider', slot: 0 }, gi = room.grid.indexOf(id);
+      const gi = room.grid.indexOf(id), bot = bots.find(b => b.id === id);
+      if (bot) return makeCpu(RIVALS[bot.i % RIVALS.length], idx, R, { id, name: bot.name, bot: true, remote: !hostBots, d: gridD(gi), x: gridX(gi), buf: [], out: null });
+      const pl = mp.players.find(q => q.id === id) || { name: 'Rider', slot: 0 };
       return Object.assign({}, MP_LOOKS[pl.slot % MP_LOOKS.length], {
         id, name: pl.name, remote: true, d: gridD(gi), x: gridX(gi), speed: 0, hp: 100, maxhp: 100,
         down: 0, crash: 0, swing: 0, side: 1, ang: 0, crashDir: 1, lean: 0, wob: 0, weapon: 'fists', finished: null, out: null, buf: [],
@@ -1323,23 +1327,39 @@ function startRace(idx, room) {
     const me = Math.max(0, room.grid.indexOf(mp.net.id));
     player.d = gridD(me); player.x = gridX(me);
   } else rivals = RIVALS.map((r, i) => {
-    const row = Math.floor(i / 2), hp = 42 + idx * 8;
-    return Object.assign({}, r, {
-      d: startD + SEG * (2 + row * 3), x: i === 6 ? 0 : (i % 2 ? 0.42 : -0.42), speed: 0,
-      top: BASE_MAX * T.skill * (0.9 + R() * 0.12), lane: (R() * 2 - 1) * 0.6, hp, maxhp: hp,
-      down: 0, swing: 0, side: 1, cool: 3 + R() * 4, hit: false, ang: 0, crashDir: 1, lean: 0, wob: 0,
-      aggro: !!r.weapon || R() < 0.35, calm: 1 + R() * 1.2, dmgMul: 0.7 + idx * 0.08, finished: null,
-    });
+    const row = Math.floor(i / 2);
+    return makeCpu(r, idx, R, { d: startD + SEG * (2 + row * 3), x: i === 6 ? 0 : (i % 2 ? 0.42 : -0.42) });
   });
   Object.assign(cop, COP_LOOK, { fall: null, active: false, weapon: 'baton', maxhp: 80, hp: 80, down: 0, d: 0, x: 0, ang: 0, lean: 0, swing: 0 });
   spawnActors();
   copNext = T.copAfter;
   raceTime = 0; raceOver = false; raceBonus = 0; count = 3.6; lastBeep = 4; msgs.length = 0; targetEnt = null; camX = 0;
-  if (room) { mp.active = true; mp.myStatus = null; mp.sendT = 0; count = clamp((room.startAt - mp.net.serverNow()) / 1000, 0.5, 6); }
+  if (room) { mp.active = true; mp.over = false; mp.myStatus = null; mp.sendT = 0; count = clamp((room.startAt - mp.net.serverNow()) / 1000, 0.5, 6); }
   state = 'countdown';
   Snd.init();
   showScreen(null);
 }
+// After the bot host's own race ends (finish, wreck, bust) the room is still
+// racing: keep driving and sending its CPU riders until the results arrive,
+// or they freeze on everyone else's screen.
+function hostBots(dt) {
+  if (!mp.active || mp.over || !rivals.some(r => r.bot && !r.remote)) return;
+  raceTime += dt;
+  updateRivals(dt);
+  mpTick(dt);
+}
+// A computer-driven rival. In a multiplayer room the bot host runs it.
+function makeCpu(r, idx, R, extra) {
+  const hp = 42 + idx * 8;
+  return Object.assign({}, r, {
+    speed: 0, top: BASE_MAX * T.skill * (0.9 + R() * 0.12), lane: (R() * 2 - 1) * 0.6, hp, maxhp: hp,
+    down: 0, swing: 0, side: 1, cool: 3 + R() * 4, hit: false, ang: 0, crashDir: 1, lean: 0, wob: 0,
+    aggro: !!r.weapon || R() < 0.35, calm: 1 + R() * 1.2, dmgMul: 0.7 + idx * 0.08, finished: null,
+  }, extra);
+}
+// CPU riders only pick fights when the host is the room's only person, so
+// they never gang up on one player while others ride unbothered.
+const cpuFights = () => !mp.active || mp.humans <= 1;
 function startAttract() {
   cut.kind = null; cut.last = null; document.getElementById('game').style.filter = '';
   T = TRACKS[Math.min(save.unlocked, TRACKS.length - 1)];
@@ -1591,14 +1611,17 @@ function updateRivals(dt) {
     r.speed += (target > r.speed ? BASE_MAX / 5 : -BASE_MAX / 3) * dt;
     r.speed = Math.max(0, r.speed);
     let tx = r.lane;
-    if (r.aggro && p.crash <= 0 && Math.abs(gap) < SEG * 5) tx = p.x + (r.x < p.x ? -0.22 : 0.22);
+    if (r.aggro && cpuFights() && p.crash <= 0 && Math.abs(gap) < SEG * 5) tx = p.x + (r.x < p.x ? -0.22 : 0.22);
     tx = avoidCars(r, tx, dt);
     r.x += clamp(tx - r.x, -0.9 * dt, 0.9 * dt);
     r.lean = lerp(r.lean, clamp((tx - r.x) * 3, -0.3, 0.3) + seg.curve * 0.04, Math.min(1, dt * 5));
     r.d += r.speed * dt;
-    enemySwing(r, dt);
+    if (cpuFights()) enemySwing(r, dt);
     if (hitByCar(r)) knockDown(r, false);
-    if (r.finished === null && r.d >= finishD) r.finished = raceTime + (state === 'cut' ? cut.t : 0);   // the race clock pauses during a scene
+    if (r.finished === null && r.d >= finishD) {
+      r.finished = raceTime + (state === 'cut' && !mp.active ? cut.t : 0);   // offline the race clock pauses during a scene; in a room hostBots keeps it running
+      if (r.bot && mp.active) mp.net.send({ t: 'bfin', id: r.id, status: 'finished', time: r.finished, d: r.d });
+    }
   }
 }
 function updateCop(dt) {
@@ -1706,8 +1729,8 @@ function update(dt) {
     if (count <= 0) { state = 'race'; msg('GO!'); }
     return;
   }
-  if (state === 'cut') { updateCut(dt); return; }
-  if (state !== 'race') { Snd.engine(0, false); return; }
+  if (state === 'cut') { updateCut(dt); hostBots(dt); return; }
+  if (state !== 'race') { Snd.engine(0, false); if (state === 'results') hostBots(dt); return; }
   raceTime += dt;
   updatePlayer(dt);
   if (state !== 'race') return;
@@ -2114,7 +2137,7 @@ function showScreen(id) {
   if (id === 'menu') refreshMenu();
   if (id === 'tracks') refreshTracks();
   if (id === 'garage') { garageTier = save.bike; refreshGarage(); }
-  if (id === 'mp') mpRender();
+  if (id === 'mp') { mpRender(); mpFindServer(); }
 }
 function refreshMenu() {
   document.querySelectorAll('[data-cash]').forEach(e => { e.textContent = money(save.cash); });
@@ -2328,6 +2351,11 @@ function mpTick(dt) {
     mp.sendT = 1 / 15;
     const p = player;
     mp.net.send({ t: 's', d: p.d, x: p.x, v: p.speed, l: p.lean, sw: p.swing > 0 ? p.swing / 0.32 : 0, sd: p.side, c: p.crash, a: p.ang, cd: p.crashDir, w: p.weapon, hp: p.hp });
+    const mine = rivals.filter(r => r.bot && !r.remote);
+    if (mine.length) mp.net.send({ t: 'bs', list: mine.map(r => ({
+      id: r.id, d: r.d, x: r.x, v: r.speed, l: r.lean, sw: r.swing > 0 ? r.swing / 0.42 : 0, sd: r.side,
+      c: r.down, a: r.ang, cd: r.crashDir, w: r.weapon || 'fists', hp: Math.max(0, r.hp / r.maxhp * 100),
+    })) });
   }
   // show remote riders ~110 ms in the past, interpolating between their updates
   const now = performance.now() - 110;
@@ -2344,7 +2372,8 @@ function mpTick(dt) {
       r.d = last.d + last.v * clamp((now - last.t) / 1000, 0, 0.5); r.x = last.x; r.lean = last.l;
     }
     const cur = c && c.t <= now ? c : a;
-    r.speed = cur.v; r.swing = cur.sw * 0.36; r.side = cur.sd; r.crash = cur.c; r.ang = cur.a; r.crashDir = cur.cd; r.weapon = cur.w; r.hp = cur.hp;
+    r.speed = cur.v; r.swing = cur.sw * 0.36; r.side = cur.sd; r.ang = cur.a; r.crashDir = cur.cd; r.weapon = cur.w;
+    if (r.bot) { r.down = cur.c; r.hp = cur.hp / 100 * r.maxhp; } else { r.crash = cur.c; r.hp = cur.hp; }
   }
 }
 const remote = id => rivals.find(r => r.remote && r.id === id);
@@ -2374,6 +2403,17 @@ mp.net.on('hit', m => {
   if (from) { targetEnt = from; targetT = 2.5; }
   if (p.hp <= 0) { p.hp = 0; crash(0); mp.net.send({ t: 'ko', by: m.from }); }
 });
+mp.net.on('bhit', m => {
+  const r = rivals.find(x => x.bot && !x.remote && x.id === m.id);
+  if (!r || state !== 'race' || r.down > 0) return;
+  r.hp -= m.dmg; r.x += m.side * 0.05; r.wob = 0.3;
+  if (r.hp <= 0) { knockDown(r, false); mp.net.send({ t: 'ko', by: m.from, bot: r.id }); }
+});
+// the host left: the new host carries on driving the CPU riders
+mp.net.on('bothost', m => {
+  if (m.id !== mp.net.id) return;
+  for (const r of rivals) if (r.bot && r.remote) { r.remote = false; r.buf = []; r.crash = 0; }
+});
 mp.net.on('ko', m => {
   const r = remote(m.id);
   player.ko++; raceBonus += 100;
@@ -2400,6 +2440,7 @@ mp.net.on('results', m => {
     cut.kind = null; raceOver = true; state = 'results';
     document.getElementById('game').style.filter = '';
   }
+  mp.over = true;
   if (!mp.active) return;
   if (!raceOver) { raceOver = true; state = 'results'; mp.myStatus = 'dnf'; Snd.engine(0, false); }
   showMpResults(m.list);
@@ -2434,7 +2475,7 @@ function showMpResults(list) {
       const tr = document.createElement('tr');
       if (r.id === mp.net.id) tr.className = 'me';
       const status = r.status === 'finished' ? fmtTime(r.time) : r.status[0].toUpperCase() + r.status.slice(1);
-      const name = r.name.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const name = (r.name + (r.cpu ? ' (CPU)' : '')).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       tr.innerHTML = `<td>${i + 1}</td><td>${name}</td><td style="text-align:right">${status}</td>`;
       tb.appendChild(tr);
     });
@@ -2467,16 +2508,36 @@ function mpRender() {
   if (sel.options.length !== TRACKS.length) sel.innerHTML = TRACKS.map((t, i) => `<option value="${i}">${t.name} (${t.place})</option>`).join('');
   sel.value = String(room.track);
   sel.disabled = !host;
+  $('mpBotsRow').hidden = !host;
   $('mpStart').hidden = !host;
   $('mpStart').disabled = room.state !== 'lobby';
   if (!host) mpStatus(room.state === 'racing' ? 'A race is on. You will join the next one.' : 'Waiting for the host to start the race...');
-  else mpStatus(room.players.length < 2 ? 'You can start alone, but it is more fun with friends.' : '');
+  else mpStatus(room.players.length < 2 ? 'Start now to race CPU riders, or wait for friends to join.' : '');
+}
+// The app looks for a room server on the Wi-Fi each time Multiplayer opens,
+// so nobody has to type its address. A typed address still works.
+let mpSearching = null;
+function mpFindServer() {
+  if (!isNative() || mp.net.open || mpSearching) return mpSearching;
+  mpStatus('Looking for a game server on this Wi-Fi...');
+  mpSearching = findLanServer(3000).then(found => {
+    mpSearching = null;
+    if (found) { $('mpServer').value = found; mpStatus('Found a game server on this Wi-Fi.'); }
+    else mpStatus($('mpServer').value.trim() ? '' : 'No game server found on this Wi-Fi. Start it on a computer (see How to play), or type its address.');
+    return found;
+  });
+  return mpSearching;
 }
 async function mpConnectAnd(fn) {
-  const url = $('mpServer').value.trim();
+  if (mpSearching) await mpSearching;
+  else if (!$('mpServer').value.trim()) await mpFindServer();
+  const typed = $('mpServer').value.trim(), url = serverUrl(typed);
   const name = $('mpName').value.trim() || 'Rider';
-  if (!/^wss?:\/\/\S+$/.test(url)) { mpStatus('Enter the server address, starting with wss://'); return; }
-  try { localStorage.setItem('asphalt-brawl-server', url); localStorage.setItem('asphalt-brawl-name', name); } catch (e) { /* ignore */ }
+  if (!/^wss?:\/\/\S+$/.test(url)) { mpStatus('Enter the server address, for example 192.168.1.5 on the same Wi-Fi.'); return; }
+  if (url.startsWith('ws://') && location.protocol === 'https:' && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
+    mpStatus('This web page cannot reach a Wi-Fi server. Use the Android app, or a wss:// address.'); return;
+  }
+  try { localStorage.setItem('asphalt-brawl-server', typed); localStorage.setItem('asphalt-brawl-name', name); } catch (e) { /* ignore */ }
   mpStatus('Connecting...');
   try {
     if (!mp.net.open || mp.url !== url) { await mp.net.connect(url); mp.url = url; }
@@ -2498,7 +2559,7 @@ $('mpJoin').addEventListener('click', () => {
   mpConnectAnd(name => mp.net.send({ t: 'join', code, name }));
 });
 $('mpTrack').addEventListener('change', e => mp.net.send({ t: 'track', idx: Number(e.target.value) }));
-$('mpStart').addEventListener('click', () => mp.net.send({ t: 'start' }));
+$('mpStart').addEventListener('click', () => mp.net.send({ t: 'start', bots: $('mpBots').checked }));
 $('mpLeave').addEventListener('click', mpLeave);
 
 // ---------- loop ----------

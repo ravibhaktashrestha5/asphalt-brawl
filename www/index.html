@@ -102,6 +102,8 @@
   #mpPlayers li { display:flex; align-items:center; gap:10px; padding:8px 12px; border-radius:10px; background:#241d18; }
   #mpPlayers i { width:14px; height:14px; border-radius:50%; flex:none; }
   #mpStatus { min-height:1.4em; color:var(--accent2); }
+  .check { display:flex; align-items:center; gap:10px; margin:12px 0 0; min-height:44px; color:var(--mute); font-size:15px; }
+  .check input { width:22px; height:22px; min-height:0; accent-color:var(--accent); }
   .roomcode { font-size:34px; letter-spacing:8px; font-weight:900; color:var(--accent2); }
   [hidden] { display:none !important; }
   @media (max-height:420px) { .panel { padding:14px 16px; } h1 { font-size:36px; } .tb { transform:scale(.88); transform-origin:bottom; } }
@@ -130,9 +132,9 @@
   <div class="panel">
     <h2>Multiplayer</h2>
     <div id="mpConnect">
-      <p>Race and fight up to 7 friends online. Create a room and share its code, or join a friend's room.</p>
+      <p>Race and fight up to 7 friends. Create a room and share its code, or join a friend's room. On the same Wi-Fi, type the address the room server shows when it starts.</p>
       <label class="field">Your name <input id="mpName" maxlength="16" autocomplete="nickname" placeholder="Rider"></label>
-      <label class="field">Server <input id="mpServer" inputmode="url" autocomplete="off" spellcheck="false" placeholder="wss://your-server.example"></label>
+      <label class="field">Server <input id="mpServer" inputmode="url" autocomplete="off" spellcheck="false" placeholder="192.168.1.5 or wss://..."></label>
       <div class="row"><button class="primary" id="mpCreate">Create room</button></div>
       <div class="join">
         <input id="mpCode" maxlength="4" autocomplete="off" spellcheck="false" placeholder="CODE" aria-label="Room code">
@@ -145,6 +147,7 @@
       <p>Share the code. The host picks the road and starts the race.</p>
       <ul id="mpPlayers" aria-label="Riders in the room"></ul>
       <label class="field">Road <select id="mpTrack"></select></label>
+      <label class="check" id="mpBotsRow"><input type="checkbox" id="mpBots" checked> Fill empty spots with CPU riders</label>
       <div class="row"><button class="primary" id="mpStart">Start race</button><button id="mpLeave">Leave room</button></div>
     </div>
     <p id="mpStatus" role="status" aria-live="polite"></p>
@@ -215,7 +218,7 @@
 <button id="pauseBtn" aria-label="Pause">II</button>
 
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
-<script type="module" src="game.js?v=19"></script>
+<script type="module" src="game.js?v=20"></script>
 <noscript><p style="position:fixed;inset:auto 16px 16px">Asphalt Brawl needs JavaScript and WebGL.</p></noscript>
 <script>
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
