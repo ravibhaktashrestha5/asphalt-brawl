@@ -2056,6 +2056,11 @@ function garageShow() {
         bike.traverse(o => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(() => shade) : shade; });
       }
       gv.built.set(key, bike);
+      if (gv.built.size > 10) {
+        const [oldKey, old] = gv.built.entries().next().value;
+        gv.built.delete(oldKey);
+        old.traverse(o => { if (o.userData.own && o.geometry) o.geometry.dispose(); });
+      }
     }
     gv.bike = bike;
     gv.scene.add(bike);

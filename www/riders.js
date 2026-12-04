@@ -177,9 +177,9 @@ function std(color, o = {}) { return new THREE.MeshStandardMaterial(Object.assig
 // that tells it apart: a plate with its size, and its own tail details.
 const TIER = [
   { kind: 'cafe', plate: '250' },
-  { kind: 'superbike', plate: '600', fork: '#b9bdc3', caliper: '#c0392b', hub: '#b9bdc3', ducktail: true },
+  { kind: 'superbike', plate: '600', fork: '#b9bdc3', caliper: '#c0392b', hub: '#b9bdc3', ducktail: true, wheel: '#ecebe6', stripes: '#f6f4ee', smoke: true },
   { kind: 'superbike', plate: '900', fork: '#26282b', caliper: '#b9bdc3', hub: '#3a3d42', luggage: true, screen: true },
-  { kind: 'superbike', plate: '1200', wheel: '#c9a227', trim: '#131416', gloss: true, wings: true, glow: true },
+  { kind: 'superbike', plate: '1200', wheel: '#c9a227', trim: '#131416', gloss: true, wings: true, glow: true, neon: '#21e6ff', fatRear: true },
 ];
 const plateCache = new Map();
 function plateTex(text, color) {
@@ -221,17 +221,18 @@ export function makeBikeGLB(look) {
       else if (m.name === 'Paint_Cream') r = tint(m, '#e9e2d0');
       else if (m.name === 'Lamp_Red') { r = m.clone(); r.emissive = new THREE.Color('#3a0000'); tail = r; }
       else if (tier && m.name === 'Paint_Black') {
-        if (onWheel && tier.wheel) r = tint(m, tier.wheel, { metalness: 1, roughness: 0.25 });
+        if (onWheel && tier.wheel) r = tint(m, tier.wheel, tier.gloss ? { metalness: 1, roughness: 0.25 } : { metalness: 0.2, roughness: 0.35 });
         else if (!onWheel && tier.trim) r = tint(m, tier.trim, { metalness: 0.5, roughness: 0.3 });
       } else if (tier && m.name === 'Fork_Gold' && tier.fork) r = tint(m, tier.fork);
       else if (tier && m.name === 'Caliper_Gold' && tier.caliper) r = tint(m, tier.caliper);
       else if (tier && m.name === 'Rim_Gold' && tier.hub) r = tint(m, tier.hub);
+      else if (tier && tier.smoke && m.name === 'Glass') r = tint(m, '#2a2f36', { transparent: true, opacity: 0.85 });
       swap.set(key, r);
       return r;
     };
     o.material = Array.isArray(o.material) ? o.material.map(pick) : pick(o.material);
   });
-  if (tier) addTierParts(model, tier, look);
+  if (tier) addTierParts(model, tier, look, bike);
   model.add(bike);
   const wheels = ['Wheel_Front', 'Wheel_Rear'].map(n => { const w = bike.getObjectByName(n); return { o: w, rest: w.rotation.x }; });
   const stand = bike.getObjectByName('Side_Stand');
@@ -318,12 +319,50 @@ export function makeBikeGLB(look) {
   return g;
 }
 
+// A thin strip laid along the top of the bodywork at offset x, from z0 to z1
+// (model space). Heights come from rays cast down onto the bike itself.
+const _ray = new THREE.Raycaster(), _rf = new THREE.Vector3(), _rd = new THREE.Vector3(0, -1, 0), _sd = new THREE.Vector3(), _zAxis = new THREE.Vector3(0, 0, 1);
+function bodyStrip(model, body, x, z0, z1, mat, width, steps = 12) {
+  model.updateMatrixWorld(true);
+  const inv = model.matrixWorld.clone().invert(), pts = [];
+  for (let i = 0; i <= steps; i++) {
+    const z = z0 + (z1 - z0) * i / steps;
+    _rf.set(x, 3, z).applyMatrix4(model.matrixWorld);
+    _ray.set(_rf, _rd.set(0, -1, 0).transformDirection(model.matrixWorld));
+    const hit = _ray.intersectObject(body, true)[0];
+    if (hit) pts.push(hit.point.clone().applyMatrix4(inv));
+  }
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], len = a.distanceTo(b);
+    if (len < 1e-3 || Math.abs(a.y - b.y) > 0.12) continue;   // skip jumps over gaps such as the seat edge
+    const seg = new THREE.Mesh(new THREE.BoxGeometry(width, 0.006, len + 0.004), mat);
+    seg.position.copy(a).add(b).multiplyScalar(0.5); seg.position.y += 0.004;
+    seg.quaternion.setFromUnitVectors(_zAxis, _sd.subVectors(b, a).normalize());   // box length runs along z
+    seg.userData.own = true;
+    model.add(seg);
+  }
+}
 // Extra parts that make the bigger bikes look the part.
-function addTierParts(model, tier, look) {
-  const part = (geo, mat, x, y, z, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true; model.add(m); return m; };
+function addTierParts(model, tier, look, body) {
+  if (tier.stripes) {
+    // twin racing stripes over the nose, tank and tail
+    const white = std(tier.stripes, { roughness: 0.3 });
+    for (const x of [-0.045, 0.045]) { bodyStrip(model, body, x, 0.84, 0.05, white, 0.03); bodyStrip(model, body, x, -0.5, -0.97, white, 0.03); }
+  }
+  if (tier.neon) {
+    // glowing pinstripes along the fairing and tail edges
+    const glow = new THREE.MeshStandardMaterial({ color: tier.neon, emissive: tier.neon, emissiveIntensity: 2.5 });
+    for (const x of [-0.13, 0.13]) { bodyStrip(model, body, x, 0.8, 0.2, glow, 0.014); bodyStrip(model, body, x * 0.8, -0.45, -0.96, glow, 0.014); }
+  }
+  if (tier.fatRear) {
+    // a fat rear tyre, the first thing you see from behind
+    const rear = body.getObjectByName('Wheel_Rear');
+    if (rear) rear.scale.x = 1.55;
+  }
+  const part = (geo, mat, x, y, z, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true; m.userData.own = true; model.add(m); return m; };
   const back = tier.kind === 'cafe' ? -1.02 : -1.0;          // just behind the tail
   // rear number plate with the bike's size, readable from the chase camera
-  const plate = part(new THREE.PlaneGeometry(0.24, 0.135), new THREE.MeshStandardMaterial({ map: plateTex(tier.plate, look.bike), roughness: 0.6 }), 0, tier.kind === 'cafe' ? 0.6 : 0.64, back, -0.25);
+  const plate = part(new THREE.PlaneGeometry(0.24, 0.135), new THREE.MeshStandardMaterial({ map: plateTex(tier.plate, look.bike), roughness: 0.6 }), 0, tier.kind === 'cafe' ? 0.6 : 0.64, back, 0.25);
   plate.rotation.y = Math.PI; plate.castShadow = false;
   if (tier.ducktail) {
     // raised tail spoiler in the bike's colour
@@ -347,9 +386,9 @@ function addTierParts(model, tier, look) {
   if (tier.wings) {
     // carbon winglets on the fairing
     const carbon = std('#141517', { roughness: 0.3, metalness: 0.4 });
-    for (const x of [-0.24, 0.24]) {
-      const w = part(new THREE.BoxGeometry(0.12, 0.015, 0.16), carbon, x, 0.74, 0.55);
-      w.rotation.z = Math.sign(x) * 0.25;
+    for (const x of [-0.25, 0.25]) for (const [y, z, s] of [[0.76, 0.56, 1], [0.66, 0.5, 0.8]]) {
+      const w = part(new THREE.BoxGeometry(0.17 * s, 0.016, 0.2 * s), carbon, x + Math.sign(x) * 0.02 * s, y, z);
+      w.rotation.z = Math.sign(x) * 0.3;
     }
   }
   if (tier.glow) {
@@ -359,7 +398,7 @@ function addTierParts(model, tier, look) {
     const led = new THREE.MeshStandardMaterial({ color: '#ff2a1a', emissive: '#ff1a0a', emissiveIntensity: 3 });
     part(new THREE.BoxGeometry(0.34, 0.03, 0.02), led, 0, 0.88, -0.99).castShadow = false;
     const pipe = std('#2a2b2e', { metalness: 0.9, roughness: 0.25 });
-    part(new THREE.CylinderGeometry(0.045, 0.05, 0.42, 14), pipe, 0.17, 0.28, -0.6, Math.PI / 2 - 0.15);
+    part(new THREE.CylinderGeometry(0.045, 0.05, 0.42, 14), pipe, 0.17, 0.28, -0.6, Math.PI / 2 + 0.15);
     const fire = new THREE.MeshStandardMaterial({ color: '#ff7a1a', emissive: '#ff5a10', emissiveIntensity: 3 });
     for (const x of [-0.17, 0.17]) part(new THREE.CylinderGeometry(0.04, 0.04, 0.02, 14), fire, x, x > 0 ? 0.31 : 0.24, x > 0 ? -0.81 : -0.775, Math.PI / 2).castShadow = false;
   }
