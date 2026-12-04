@@ -1291,6 +1291,7 @@ function spawnCars() {
   for (const c of cars) c.v0 = Math.abs(c.speed);
 }
 function startRace(idx, room) {
+  if (!bikeLoaded(tierKind(save.bike))) ensureBike(tierKind(save.bike)).then(ok => { if (ok) refreshPlayerBike(); });
   cut.kind = null; cut.last = null; document.getElementById('game').style.filter = '';
   trackIdx = idx; T = TRACKS[idx];
   buildTrack(T); resetPlayer(); spawnCars(); spawnPeds();
@@ -2124,7 +2125,14 @@ function garageShow() {
   if (!v) { lock.hidden = false; lock.textContent = '3D preview is not available on this device.'; return; }
   if (!modelsReady() || !bikeLoaded(tierKind(garageTier))) {
     lock.hidden = false; lock.textContent = 'Loading bike...';
-    if (modelsReady()) { const t = garageTier; ensureBike(tierKind(t)).then(() => { if (t === garageTier) garageShow(); }); }
+    if (modelsReady()) {
+      // one try per visit: a failed download (offline, say) must not loop
+      const t = garageTier;
+      ensureBike(tierKind(t)).then(ok => {
+        if (t !== garageTier || !document.getElementById('garage').classList.contains('on')) return;
+        if (ok) garageShow(); else lock.textContent = 'Could not load this bike. Check your connection.';
+      });
+    }
     return;
   }
   const look = gearLook({ tier: garageTier });
@@ -2165,7 +2173,8 @@ function garageSpin(t) {
 }
 // Rebuild only the player's bike in the menu background after a change.
 function refreshPlayerBike() {
-  if (state !== 'attract' || !player.mesh || !modelsReady()) return;
+  // in the menu, or mid-race when a big bike finishes loading after the start
+  if (!['attract', 'countdown', 'race'].includes(state) || !player.mesh || !modelsReady()) return;
   actors.remove(player.mesh);
   player.mesh = makeBikeGLB(playerLook());
   actors.add(player.mesh);
@@ -2323,6 +2332,12 @@ mp.net.on('left', m => {
   if (mp.active && state === 'race') msg(`${r.name} left the race`);
 });
 mp.net.on('results', m => {
+  if (state === 'cut') {
+    // results came in mid-scene: end it here, keeping how the race really ended
+    mp.myStatus = cut.kind === 'busted' ? 'busted' : 'wrecked';
+    cut.kind = null; raceOver = true; state = 'results';
+    document.getElementById('game').style.filter = '';
+  }
   if (!mp.active) return;
   if (!raceOver) { raceOver = true; state = 'results'; mp.myStatus = 'dnf'; Snd.engine(0, false); }
   showMpResults(m.list);

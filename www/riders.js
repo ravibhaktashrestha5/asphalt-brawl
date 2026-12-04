@@ -228,7 +228,7 @@ const TIER = [
   { kind: 'touring', noPlate: true },
   { kind: 'sport', plate: '1200', wheel: '#c9a227', second: '#141517', gloss: true, wings: true, glow: true, fatRear: true },
   // Supersport 1250RR: race-replica superbike with four stacked silencers
-  { kind: 'superbike', plate: '1250', wheel: '#1b1c1f', trim: '#141517', fork: '#c9a227', caliper: '#ff3b1f', gloss: true, wings: true, quad: true, fatRear: true },
+  { kind: 'superbike', plate: '1250', plateY: 0.5, plateZ: -1.12, sharpTail: true, wheel: '#1b1c1f', trim: '#141517', fork: '#c9a227', caliper: '#ff3b1f', gloss: true, wings: true, quad: true, fatRear: true },
 ];
 const plateCache = new Map();
 function plateTex(text, color) {
@@ -418,8 +418,30 @@ function addTierParts(model, tier, look, body) {
   const back = { cafe: -1.02, superbike: -1.0, sport: -0.94, touring: -1.22 }[tier.kind];   // just behind the tail
   const fitsSuper = tier.kind === 'superbike';
   // rear number plate with the bike's size, readable from the chase camera
-  const plate = tier.noPlate ? null : part(new THREE.PlaneGeometry(0.24, 0.135), new THREE.MeshStandardMaterial({ map: plateTex(tier.plate, look.bike), roughness: 0.6 }), 0, tier.kind === 'cafe' ? 0.6 : 0.64, back, 0.25);
+  const plate = tier.noPlate ? null : part(new THREE.PlaneGeometry(0.24, 0.135), new THREE.MeshStandardMaterial({ map: plateTex(tier.plate, look.bike), roughness: 0.6 }), 0, tier.plateY || (tier.kind === 'cafe' ? 0.6 : 0.64), tier.plateZ || back, 0.25);
   if (plate) { plate.rotation.y = Math.PI; plate.castShadow = false; }
+  if (tier.plateY) {
+    // supersport tail tidy: the plate hangs low on a slim arm behind the wheel
+    part(new THREE.BoxGeometry(0.025, 0.36, 0.025), std('#151617', { roughness: 0.5 }), 0, 0.67, -1.05, -0.5);
+  }
+  if (tier.sharpTail) {
+    // a sharp, upswept tail cowl in the bike's paint, wedge-shaped and tapering to the tip
+    const g = new THREE.BoxGeometry(1, 1, 1), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const tip = p.getZ(i) < 0, top = p.getY(i) > 0;
+      const z = tip ? -1.1 : -0.6, half = tip ? 0.055 : 0.115;
+      const y = top ? (tip ? 1.06 : 0.94) : (tip ? 0.97 : 0.86);
+      p.setXYZ(i, Math.sign(p.getX(i)) * half, y, z);
+    }
+    g.computeVertexNormals();
+    part(g, std(look.bike, { metalness: 0.6, roughness: 0.18 }), 0, 0, 0);
+    // twin LED slits in a V on the tail tip
+    const led = new THREE.MeshStandardMaterial({ color: '#ff2a1a', emissive: '#ff1a0a', emissiveIntensity: 3 });
+    for (const sx of [-1, 1]) {
+      const slit = part(new THREE.BoxGeometry(0.06, 0.012, 0.012), led, sx * 0.03, 1.0, -1.106);
+      slit.rotation.z = sx * -0.38; slit.castShadow = false;
+    }
+  }
   if (tier.ducktail) {
     // raised tail spoiler in the bike's colour
     const duck = part(new THREE.BoxGeometry(0.24, 0.025, 0.17), std(look.bike, { roughness: 0.3, metalness: 0.3 }), 0, 0.97, -0.9, 0.45);
@@ -428,14 +450,14 @@ function addTierParts(model, tier, look, body) {
   if (tier.quad) {
     // four titanium silencers, two stacked on each side under the tail, with glowing tips
     const ti = std('#8d8f94', { metalness: 1, roughness: 0.22 }), carbonTip = std('#121314', { metalness: 0.4, roughness: 0.35 });
-    const fire = new THREE.MeshStandardMaterial({ color: '#ff8a2a', emissive: '#ff5a10', emissiveIntensity: 3 });
+    const fire = std('#070707', { roughness: 0.9 });       // dark exhaust mouths, not lights
     for (const sx of [-1, 1]) for (const [y, r, len, off] of [[0.5, 0.05, 0.42, 0.17], [0.63, 0.042, 0.36, 0.2]]) {
       const tilt = 0.32;                                     // cans rise towards the tail
       const can = part(new THREE.CylinderGeometry(r, r * 1.08, len, 18), ti, sx * off, y, -0.62, Math.PI / 2 + tilt);
       can.rotation.z = sx * 0.06;
       const tz = -0.62 - Math.cos(tilt) * len / 2, ty = y + Math.sin(tilt) * len / 2;
       part(new THREE.CylinderGeometry(r * 1.02, r * 1.02, 0.05, 18), carbonTip, sx * off, ty, tz, Math.PI / 2 + tilt);
-      part(new THREE.CylinderGeometry(r * 0.72, r * 0.72, 0.012, 16), fire, sx * off, ty + Math.sin(tilt) * 0.026, tz - Math.cos(tilt) * 0.026, Math.PI / 2 + tilt).castShadow = false;
+      part(new THREE.CylinderGeometry(r * 0.55, r * 0.55, 0.012, 16), fire, sx * off, ty + Math.sin(tilt) * 0.026, tz - Math.cos(tilt) * 0.026, Math.PI / 2 + tilt).castShadow = false;
     }
   }
   if (tier.screen) {
