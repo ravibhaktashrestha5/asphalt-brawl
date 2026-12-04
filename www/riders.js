@@ -21,6 +21,28 @@ const FIT = {
     elbowHint: new THREE.Vector3(1, -0.35, -0.25),
     kneeHint: new THREE.Vector3(0.35, 0.3, 1),
   },
+  // Sport Motorcycle (Hyper 1200): clip-ons, rider tucked forward
+  sport: {
+    paint: 'Paint_Crimson',
+    hips: new THREE.Vector3(0, 0.95, -0.3),
+    torso: new THREE.Vector3(0, 0.58, 0.81).normalize(),
+    neck: new THREE.Vector3(0, 0.8, 0.6).normalize(),
+    grip: new THREE.Vector3(0.3, 0.89, 0.35),
+    peg: new THREE.Vector3(0.19, 0.38, -0.25),
+    elbowHint: new THREE.Vector3(1, -0.35, -0.25),
+    kneeHint: new THREE.Vector3(0.35, 0.3, 1),
+  },
+  // Touring Motorcycle (Tourer 900): tall bars, rider sits upright
+  touring: {
+    paint: 'Paint_Blue',
+    hips: new THREE.Vector3(0, 0.9, -0.27),
+    torso: new THREE.Vector3(0, 0.92, 0.38).normalize(),
+    neck: new THREE.Vector3(0, 0.95, 0.3).normalize(),
+    grip: new THREE.Vector3(0.34, 1.06, 0.2),
+    peg: new THREE.Vector3(0.2, 0.42, -0.15),
+    elbowHint: new THREE.Vector3(1, -0.5, -0.3),
+    kneeHint: new THREE.Vector3(0.4, 0.25, 1),
+  },
   cafe: {
     paint: 'Paint_Green',
     hips: new THREE.Vector3(0, 0.93, -0.36),
@@ -41,6 +63,21 @@ export async function loadModels(base = 'models/') {
   Object.assign(M, { superbike, cafe, man, ready: true });
 }
 export const modelsReady = () => M.ready;
+// The touring and sport bikes are 3.5 MB each, so they load on demand: when
+// the player owns that bike or looks at it in the garage.
+const EXTRA = { sport: 'sport-motorcycle.glb', touring: 'touring-motorcycle.glb' };
+const loading = {};
+export function ensureBike(kind, base = 'models/') {
+  if (!EXTRA[kind] || M[kind]) return Promise.resolve(true);
+  if (!loading[kind]) loading[kind] = new Promise(res => new GLTFLoader().load(base + EXTRA[kind], g => {
+    g.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    M[kind] = g.scene;
+    res(true);
+  }, undefined, () => { loading[kind] = null; res(false); }));
+  return loading[kind];
+}
+export const tierKind = t => (TIER[t] || TIER[0]).kind;
+export const bikeLoaded = kind => !EXTRA[kind] || !!M[kind];
 
 // ---------- IK helpers ----------
 const _bp = new THREE.Vector3(), _dir = new THREE.Vector3(), _rest = new THREE.Vector3(), _pq = new THREE.Quaternion();
@@ -130,26 +167,36 @@ function buildHelmet(head, look) {
   const add = (geo, mat, x, y, z, sx = 1, sy = 1, sz = 1, rx = 0) => {
     const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.rotation.x = rx; m.castShadow = true; helmet.add(m); return m;
   };
-  // shell, a little longer front to back and flared at the back
-  add(new THREE.SphereGeometry(0.152, 32, 22), paint, 0, 0, 0, 1, 1.04, 1.12);
-  add(new THREE.SphereGeometry(0.13, 20, 12), plain, 0, -0.065, -0.045, 1.08, 0.75, 1.05);
-  // chin bar with a vent
-  add(new THREE.SphereGeometry(0.1, 18, 10), plain, 0, -0.098, 0.075, 1.18, 0.74, 1.0);
-  add(new THREE.BoxGeometry(0.07, 0.022, 0.03), black, 0, -0.105, 0.172, 1, 1, 1, 0.3);
-  // visor: dark iridium tint, with pivot plates on the sides
-  const visor = add(new THREE.SphereGeometry(0.157, 28, 10, Math.PI / 2 - 0.95, 1.9, 1.22, 0.6),
-    std('#11161e', { roughness: 0.04, metalness: 0.95 }), 0, 0, 0, 1, 1.04, 1.12);
+  // Full-face sports helmet. Sphere angles: phi pi/2 is the front (+z), theta 0
+  // the crown. The shell is an egg, longer front to back, open at the neck.
+  const R = 0.15, SX = 1, SY = 1.05, SZ = 1.17;
+  const cap = (phiS, phiL, thS, thL, r = R) => new THREE.SphereGeometry(r, 40, 24, phiS, phiL, thS, thL);
+  // crown and back of the shell, down to the neck opening
+  add(cap(0, Math.PI * 2, 0, Math.PI * 0.64), paint, 0, 0, -0.005, SX, SY, SZ);
+  // sides and back below the ear line, flaring out slightly
+  add(cap(Math.PI / 2 + 0.95, Math.PI * 2 - 1.9, Math.PI * 0.6, Math.PI * 0.14, R * 0.99), plain, 0, 0, -0.005, SX * 1.02, SY, SZ * 1.02);
+  // chin bar: the lower front of the shell, pushed forward under the visor
+  add(cap(Math.PI / 2 - 1.0, 2.0, Math.PI * 0.55, Math.PI * 0.2, R * 1.0), plain, 0, -0.008, 0.012, SX * 1.02, SY, SZ * 1.12);
+  // chin vent and the breath guard opening
+  add(new THREE.BoxGeometry(0.06, 0.018, 0.02), black, 0, -0.095, 0.188, 1, 1, 1, 0.45);
+  for (const x of [-0.028, 0.028]) add(new THREE.BoxGeometry(0.018, 0.012, 0.02), black, x, -0.075, 0.19, 1, 1, 1, 0.3);
+  // visor: one big dark curved sheet over the eye port, with a rubber seal around it
+  const visor = add(cap(Math.PI / 2 - 0.92, 1.84, Math.PI * 0.3, Math.PI * 0.24, R * 1.012),
+    new THREE.MeshPhysicalMaterial({ color: '#0d1117', metalness: 0.9, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.03 }), 0, 0, -0.005, SX, SY, SZ);
   visor.castShadow = false;
-  for (const x of [-0.148, 0.148]) {
-    const p = add(new THREE.CylinderGeometry(0.024, 0.024, 0.012, 14), black, x, -0.02, 0.05);
+  add(cap(Math.PI / 2 - 0.95, 1.9, Math.PI * 0.295, 0.035, R * 1.016), black, 0, 0, -0.005, SX, SY, SZ);
+  add(cap(Math.PI / 2 - 0.95, 1.9, Math.PI * 0.535, 0.03, R * 1.016), black, 0, 0, -0.005, SX, SY, SZ);
+  // visor pivot plates on the sides
+  for (const x of [-0.149, 0.149]) {
+    const p = add(new THREE.CylinderGeometry(0.022, 0.022, 0.01, 16), black, x, -0.012, 0.04);
     p.rotation.z = Math.PI / 2;
   }
-  // top vents and rear spoiler
-  for (const x of [-0.035, 0.035]) add(new THREE.BoxGeometry(0.03, 0.014, 0.05), black, x, 0.152, 0.06, 1, 1, 1, -0.35);
-  add(new THREE.BoxGeometry(0.12, 0.016, 0.06), accent, 0, 0.104, -0.116, 1, 1, 1, -0.78);   // lies along the shell
-  // padded neck roll
-  const roll = new THREE.Mesh(new THREE.TorusGeometry(0.112, 0.024, 8, 26).rotateX(Math.PI / 2), black);
-  roll.position.set(0, -0.135, -0.01); roll.scale.set(1, 1, 1.15);
+  // forehead vents and a small rear spoiler in the accent colour
+  for (const x of [-0.034, 0.034]) add(new THREE.BoxGeometry(0.026, 0.012, 0.045), black, x, 0.148, 0.075, 1, 1, 1, -0.45);
+  add(new THREE.BoxGeometry(0.11, 0.014, 0.055), accent, 0, 0.098, -0.15, 1, 1, 1, -0.95);
+  // padded neck roll at the bottom edge, lower at the back than at the chin
+  const roll = new THREE.Mesh(new THREE.TorusGeometry(0.118, 0.02, 8, 32).rotateX(Math.PI / 2), black);
+  roll.position.set(0, -0.118, -0.012); roll.scale.set(1, 1, 1.18); roll.rotation.x = 0.22;
   helmet.add(roll);
   return helmet;
 }
@@ -177,9 +224,11 @@ function std(color, o = {}) { return new THREE.MeshStandardMaterial(Object.assig
 // that tells it apart: a plate with its size, and its own tail details.
 const TIER = [
   { kind: 'cafe', plate: '250' },
-  { kind: 'superbike', plate: '600', fork: '#b9bdc3', caliper: '#c0392b', hub: '#b9bdc3', ducktail: true, wheel: '#ecebe6', stripes: '#f6f4ee', smoke: true },
-  { kind: 'superbike', plate: '900', fork: '#26282b', caliper: '#b9bdc3', hub: '#3a3d42', luggage: true, screen: true },
-  { kind: 'superbike', plate: '1200', wheel: '#c9a227', trim: '#131416', gloss: true, wings: true, glow: true, neon: '#21e6ff', fatRear: true },
+  { kind: 'superbike', plate: '600', fork: '#b9bdc3', caliper: '#c0392b', hub: '#b9bdc3', wheel: '#ecebe6', smoke: true, trim: '#f2f1ec' },
+  { kind: 'touring', noPlate: true },
+  { kind: 'sport', plate: '1200', wheel: '#c9a227', second: '#141517', gloss: true, wings: true, glow: true, fatRear: true },
+  // Supersport 1250RR: race-replica superbike with four stacked silencers
+  { kind: 'superbike', plate: '1250', wheel: '#1b1c1f', trim: '#141517', fork: '#c9a227', caliper: '#ff3b1f', gloss: true, wings: true, quad: true, fatRear: true },
 ];
 const plateCache = new Map();
 function plateTex(text, color) {
@@ -199,7 +248,8 @@ export const TIER_COUNT = TIER.length;
 
 export function makeBikeGLB(look) {
   const tier = look.tier === undefined ? null : TIER[Math.max(0, Math.min(TIER.length - 1, look.tier))];
-  const kind = tier ? tier.kind : look.variant === 'cafe' ? 'cafe' : 'superbike';
+  let kind = tier ? tier.kind : look.variant === 'cafe' ? 'cafe' : 'superbike';
+  if (!M[kind]) kind = 'superbike';                        // a big bike still loading: ride the superbike meanwhile
   const fit = FIT[kind];
   const g = new THREE.Group(), lean = new THREE.Group(), model = new THREE.Group();
   g.add(lean); lean.add(model); model.rotation.y = Math.PI;
@@ -217,7 +267,9 @@ export function makeBikeGLB(look) {
       const key = (onWheel ? 'w:' : '') + m.uuid;
       if (swap.has(key)) return swap.get(key);
       let r = m;
-      if (m.name === fit.paint) r = tint(m, look.bike, tier && tier.gloss ? { metalness: 0.6, roughness: 0.18 } : {});
+      if (m.name === fit.paint && onWheel && tier && tier.wheel) r = tint(m, tier.wheel, { metalness: 1, roughness: 0.25 });
+      else if (m.name === fit.paint) r = tint(m, look.bike, tier && tier.gloss ? { metalness: 0.6, roughness: 0.18 } : {});
+      else if (tier && tier.second && m.name === 'Paint_White') r = tint(m, tier.second, { metalness: 0.5, roughness: 0.3 });
       else if (m.name === 'Paint_Cream') r = tint(m, '#e9e2d0');
       else if (m.name === 'Lamp_Red') { r = m.clone(); r.emissive = new THREE.Color('#3a0000'); tail = r; }
       else if (tier && m.name === 'Paint_Black') {
@@ -325,6 +377,7 @@ const _ray = new THREE.Raycaster(), _rf = new THREE.Vector3(), _rd = new THREE.V
 function bodyStrip(model, body, x, z0, z1, mat, width, steps = 12) {
   model.updateMatrixWorld(true);
   const inv = model.matrixWorld.clone().invert(), pts = [];
+  const step = Math.abs(z1 - z0) / steps;
   for (let i = 0; i <= steps; i++) {
     const z = z0 + (z1 - z0) * i / steps;
     _rf.set(x, 3, z).applyMatrix4(model.matrixWorld);
@@ -334,7 +387,9 @@ function bodyStrip(model, body, x, z0, z1, mat, width, steps = 12) {
   }
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i], len = a.distanceTo(b);
-    if (len < 1e-3 || Math.abs(a.y - b.y) > 0.12) continue;   // skip jumps over gaps such as the seat edge
+    const dz = Math.abs(a.z - b.z), dy = Math.abs(a.y - b.y);
+    // skip steps that climb steeply (a light, a mirror, the seat edge) or bridge a missed sample
+    if (len < 1e-3 || dz > step * 1.5 || dy > Math.max(0.02, dz * 0.6)) continue;
     const seg = new THREE.Mesh(new THREE.BoxGeometry(width, 0.006, len + 0.004), mat);
     seg.position.copy(a).add(b).multiplyScalar(0.5); seg.position.y += 0.004;
     seg.quaternion.setFromUnitVectors(_zAxis, _sd.subVectors(b, a).normalize());   // box length runs along z
@@ -360,14 +415,28 @@ function addTierParts(model, tier, look, body) {
     if (rear) rear.scale.x = 1.55;
   }
   const part = (geo, mat, x, y, z, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true; m.userData.own = true; model.add(m); return m; };
-  const back = tier.kind === 'cafe' ? -1.02 : -1.0;          // just behind the tail
+  const back = { cafe: -1.02, superbike: -1.0, sport: -0.94, touring: -1.22 }[tier.kind];   // just behind the tail
+  const fitsSuper = tier.kind === 'superbike';
   // rear number plate with the bike's size, readable from the chase camera
-  const plate = part(new THREE.PlaneGeometry(0.24, 0.135), new THREE.MeshStandardMaterial({ map: plateTex(tier.plate, look.bike), roughness: 0.6 }), 0, tier.kind === 'cafe' ? 0.6 : 0.64, back, 0.25);
-  plate.rotation.y = Math.PI; plate.castShadow = false;
+  const plate = tier.noPlate ? null : part(new THREE.PlaneGeometry(0.24, 0.135), new THREE.MeshStandardMaterial({ map: plateTex(tier.plate, look.bike), roughness: 0.6 }), 0, tier.kind === 'cafe' ? 0.6 : 0.64, back, 0.25);
+  if (plate) { plate.rotation.y = Math.PI; plate.castShadow = false; }
   if (tier.ducktail) {
     // raised tail spoiler in the bike's colour
     const duck = part(new THREE.BoxGeometry(0.24, 0.025, 0.17), std(look.bike, { roughness: 0.3, metalness: 0.3 }), 0, 0.97, -0.9, 0.45);
     duck.castShadow = true;
+  }
+  if (tier.quad) {
+    // four titanium silencers, two stacked on each side under the tail, with glowing tips
+    const ti = std('#8d8f94', { metalness: 1, roughness: 0.22 }), carbonTip = std('#121314', { metalness: 0.4, roughness: 0.35 });
+    const fire = new THREE.MeshStandardMaterial({ color: '#ff8a2a', emissive: '#ff5a10', emissiveIntensity: 3 });
+    for (const sx of [-1, 1]) for (const [y, r, len, off] of [[0.5, 0.05, 0.42, 0.17], [0.63, 0.042, 0.36, 0.2]]) {
+      const tilt = 0.32;                                     // cans rise towards the tail
+      const can = part(new THREE.CylinderGeometry(r, r * 1.08, len, 18), ti, sx * off, y, -0.62, Math.PI / 2 + tilt);
+      can.rotation.z = sx * 0.06;
+      const tz = -0.62 - Math.cos(tilt) * len / 2, ty = y + Math.sin(tilt) * len / 2;
+      part(new THREE.CylinderGeometry(r * 1.02, r * 1.02, 0.05, 18), carbonTip, sx * off, ty, tz, Math.PI / 2 + tilt);
+      part(new THREE.CylinderGeometry(r * 0.72, r * 0.72, 0.012, 16), fire, sx * off, ty + Math.sin(tilt) * 0.026, tz - Math.cos(tilt) * 0.026, Math.PI / 2 + tilt).castShadow = false;
+    }
   }
   if (tier.screen) {
     // tall touring windscreen above the stock one
@@ -383,7 +452,7 @@ function addTierParts(model, tier, look, body) {
     part(new THREE.BoxGeometry(0.38, 0.24, 0.34), shell, 0, 1.0, -0.78);
     part(new THREE.BoxGeometry(0.385, 0.05, 0.345), lid, 0, 1.13, -0.78);
   }
-  if (tier.wings) {
+  if (tier.wings && fitsSuper) {
     // carbon winglets on the fairing
     const carbon = std('#141517', { roughness: 0.3, metalness: 0.4 });
     for (const x of [-0.25, 0.25]) for (const [y, z, s] of [[0.76, 0.56, 1], [0.66, 0.5, 0.8]]) {
@@ -395,12 +464,12 @@ function addTierParts(model, tier, look, body) {
     // wide neon strip underneath, a full-width LED tail bar and twin glowing exhausts
     const neon = new THREE.MeshStandardMaterial({ color: '#21e6ff', emissive: '#21e6ff', emissiveIntensity: 2.2 });
     part(new THREE.BoxGeometry(0.3, 0.015, 1.2), neon, 0, 0.19, -0.05).castShadow = false;
-    const led = new THREE.MeshStandardMaterial({ color: '#ff2a1a', emissive: '#ff1a0a', emissiveIntensity: 3 });
-    part(new THREE.BoxGeometry(0.34, 0.03, 0.02), led, 0, 0.88, -0.99).castShadow = false;
-    const pipe = std('#2a2b2e', { metalness: 0.9, roughness: 0.25 });
-    part(new THREE.CylinderGeometry(0.045, 0.05, 0.42, 14), pipe, 0.17, 0.28, -0.6, Math.PI / 2 + 0.15);
-    const fire = new THREE.MeshStandardMaterial({ color: '#ff7a1a', emissive: '#ff5a10', emissiveIntensity: 3 });
-    for (const x of [-0.17, 0.17]) part(new THREE.CylinderGeometry(0.04, 0.04, 0.02, 14), fire, x, x > 0 ? 0.31 : 0.24, x > 0 ? -0.81 : -0.775, Math.PI / 2).castShadow = false;
+    if (fitsSuper) {
+      const pipe = std('#2a2b2e', { metalness: 0.9, roughness: 0.25 });
+      part(new THREE.CylinderGeometry(0.045, 0.05, 0.42, 14), pipe, 0.17, 0.28, -0.6, Math.PI / 2 + 0.15);
+      const fire = new THREE.MeshStandardMaterial({ color: '#ff7a1a', emissive: '#ff5a10', emissiveIntensity: 3 });
+      for (const x of [-0.17, 0.17]) part(new THREE.CylinderGeometry(0.04, 0.04, 0.02, 14), fire, x, x > 0 ? 0.31 : 0.24, x > 0 ? -0.81 : -0.775, Math.PI / 2).castShadow = false;
+    }
   }
 }
 
@@ -568,6 +637,12 @@ export function poseFallen(u, st) {
     case 'walk':
       y = hy - 0.03 + Math.abs(Math.sin(st.walk || 0)) * 0.04;
       stand(hy - y, st.walk || 0, 1);
+      break;
+    case 'handsup':
+      // arrested: standing, hands raised beside the head
+      stand(0, 0, 0);
+      for (let i = 0; i < 2; i++) HANDS[i].set((i ? -1 : 1) * 0.3, hy + 0.78, 0.06);
+      elbow = ELBOW_OUT;
       break;
     case 'lift':
       y = hy - 0.14 * (1 - k);

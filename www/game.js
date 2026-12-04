@@ -1,7 +1,7 @@
 // Asphalt Brawl: motorbike combat racing across Nepal.
 // Real 3D (Three.js) with procedurally generated textures. All art is made in code.
 import * as THREE from './vendor/three.module.min.js';
-import { loadModels, modelsReady, makeBikeGLB, poseArms, poseFallen, attachRider, makePedestrian } from './riders.js';
+import { loadModels, modelsReady, makeBikeGLB, poseArms, poseFallen, attachRider, makePedestrian, ensureBike, tierKind, bikeLoaded } from './riders.js';
 import { Net, defaultServer } from './net.js';
 import { loadVehicles, vehiclesReady, makeVehicleGLB, pickModel } from './vehicles.js';
 
@@ -21,6 +21,7 @@ const BIKES = [
   { name: 'Sport 600', top: 1.10, acc: 1.12, cost: 1500 },
   { name: 'Tourer 900', top: 1.20, acc: 1.24, cost: 3500 },
   { name: 'Hyper 1200', top: 1.31, acc: 1.36, cost: 7000 },
+  { name: 'Supersport 1250RR', top: 1.42, acc: 1.48, cost: 12000 },
 ];
 const WEAPONS = {
   fists: { name: 'Fists', reach: 0.30, dmg: 9 },
@@ -1212,6 +1213,25 @@ function updatePeds(dt) {
   }
 }
 const onRoad = q => q.state !== 'wait' || Math.abs(q.x) < 1.05;
+// BUSTED: circle the arrest. WRECKED: rise slowly over the body.
+function cutCamera() {
+  const p = player, kind = cut.kind || cut.last;
+  if (!kind) return;
+  cut.last = kind;
+  const t = cut.kind ? cut.t : CUT_LEN[kind];
+  if (kind === 'busted') {
+    trackPos(p.d + SEG * 0.3, p.x + 0.15, _a);
+    const a = 0.9 + t * 0.45, r = 6.5;
+    camera.position.set(_a.x + Math.cos(a - _a.h) * r, _a.y + 2.4, _a.z + Math.sin(a - _a.h) * r);
+    camera.lookAt(_a.x, _a.y + 1.1, _a.z);
+  } else {
+    const f = p.fall;
+    trackPos(f ? f.rd : p.d, f ? f.rx : p.x, _a);
+    const up = 1.8 + t * 0.9, a = -_a.h + t * 0.25;
+    camera.position.set(_a.x + Math.sin(a) * 2.2, _a.y + up, _a.z + Math.cos(a) * 2.2);
+    camera.lookAt(_a.x, _a.y + 0.2, _a.z);
+  }
+}
 function syncPeds() {
   for (const q of peds) {
     const m = q.mesh;
@@ -1271,6 +1291,7 @@ function spawnCars() {
   for (const c of cars) c.v0 = Math.abs(c.speed);
 }
 function startRace(idx, room) {
+  cut.kind = null; cut.last = null; document.getElementById('game').style.filter = '';
   trackIdx = idx; T = TRACKS[idx];
   buildTrack(T); resetPlayer(); spawnCars(); spawnPeds();
   const R = rng(Date.now() & 0xffff);
@@ -1304,6 +1325,7 @@ function startRace(idx, room) {
   showScreen(null);
 }
 function startAttract() {
+  cut.kind = null; cut.last = null; document.getElementById('game').style.filter = '';
   T = TRACKS[Math.min(save.unlocked, TRACKS.length - 1)];
   buildTrack(T); resetPlayer(); spawnCars(); spawnPeds(); rivals = []; cop.active = false;
   spawnActors();
@@ -1471,7 +1493,7 @@ function updatePlayer(dt) {
     p.speed = Math.max(0, p.speed - p.max * 1.4 * dt);
     p.d += p.speed * dt;
     if (p.crash <= 0) {
-      if (p.hp <= 0) { endRace('wrecked'); return; }
+      if (p.hp <= 0) { p.crash = 0.01; startCut('wasted'); return; }   // keeps lying on the road
       p.crash = 0; p.x = clamp(p.x, -0.8, 0.8); p.speed = 0; p.ang = 0; p.inv = 1.5;
     }
     return;
@@ -1586,8 +1608,53 @@ function updateCop(dt) {
   c.d += c.speed * dt;
   enemySwing(c, dt);
   if (hitByCar(c)) knockDown(c, false);
-  if (c.arrest && p.crash > 0 && Math.abs(gap) < SEG * 2) { endRace('busted'); return; }
+  if (c.arrest && p.crash > 0 && Math.abs(gap) < SEG * 2) { startCut('busted'); return; }
   if (gap > SEG * 400) { c.active = false; copNext = raceTime + 25; msg('You lost the police'); }
+}
+// ---------- end-of-race scenes: BUSTED and WRECKED ----------
+// A few seconds of drama before the results: the police make you stand with
+// your hands up while the camera circles, or the camera rises over your body.
+const cut = { kind: null, t: 0 };
+const CUT_LEN = { busted: 3.8, wasted: 3.6 };
+function startCut(kind) {
+  if (state !== 'race') return;
+  cut.kind = kind; cut.t = 0; state = 'cut';
+  input.left = input.right = input.gas = input.brake = false;
+  Snd.engine(0, false);
+  if (kind === 'busted') Snd.siren(); else { Snd.crash(); Snd.tone(55, 1.6, 0.25, 'sawtooth'); }
+}
+function updateCut(dt) {
+  cut.t += dt;
+  const p = player;
+  p.speed = Math.max(0, p.speed - BASE_MAX * 2 * dt);
+  p.d += p.speed * dt;
+  if (cut.kind === 'busted') {
+    // the officer pulls up alongside and stops
+    cop.speed = 0; cop.down = 0;
+    cop.d = lerp(cop.d, p.d + SEG * 0.6, Math.min(1, dt * 3));
+    cop.x = lerp(cop.x, clamp(p.x + 0.3, -0.9, 0.9), Math.min(1, dt * 3));
+  }
+  updateRivals(dt);
+  updateTraffic(dt);
+  updatePeds(dt);
+  const g = document.getElementById('game');
+  if (cut.kind === 'wasted') g.style.filter = `grayscale(${Math.min(1, cut.t / 1.6).toFixed(2)})`;
+  if (cut.t >= CUT_LEN[cut.kind]) {
+    const kind = cut.kind === 'busted' ? 'busted' : 'wrecked';
+    cut.kind = null; state = 'race';
+    endRace(kind);
+  }
+}
+// Pose the player and the officer during the arrest. Returns true if it did.
+function cutPose(e, u) {
+  const kind = cut.kind || (state === 'results' ? cut.last : null);   // hold the pose behind the results
+  if (kind !== 'busted' || (e !== player && e !== cop)) return false;
+  u.lean.rotation.set(0, 0, 0); u.lean.position.x = 0;
+  if (e.fall) e.fall = null;
+  // both get off on the side facing each other: you step right, the officer steps left
+  const you = e === player, k = cut.kind ? Math.min(1, cut.t / 0.6) : 1;
+  poseFallen(u, { stage: you ? 'handsup' : 'stand', x: (you ? -0.75 : 0.75) * k, z: 0.1, yaw: (you ? -1 : 1) * Math.PI / 2 * k });
+  return true;
 }
 function update(dt) {
   frame++;
@@ -1614,6 +1681,7 @@ function update(dt) {
     if (count <= 0) { state = 'race'; msg('GO!'); }
     return;
   }
+  if (state === 'cut') { updateCut(dt); return; }
   if (state !== 'race') { Snd.engine(0, false); return; }
   raceTime += dt;
   updatePlayer(dt);
@@ -1717,11 +1785,16 @@ function updateFall(e, u, dt) {
     f = e.fall = { total: left, bd0: e.d, d0: from.d, x0: from.x, rd: from.d, rx: from.x, v: Math.max(e.speed * 1.1, BASE_MAX * 0.3), dir: e.crashDir || 1, yaw: yaw0, yaw0, w0: null, walked: 0, face: 0 };
   }
   f.last = left;
-  const T = f.total, tt = Math.max(0, T - left);
+  const T = f.total;
+  let tt = Math.max(0, T - left);
   const tMount = T - FALL.mount, tLift = tMount - FALL.lift, tWalk = tLift - FALL.walk, tGet = Math.max(0.3, tWalk - FALL.getup);
   const tTumble = Math.min(FALL.tumble, tGet);
   const sideX = e.x - f.dir * 0.1, sideD = e.d;          // stand beside the bike, away from the side it lies on
   let stage, k = 0;
+  const dying = e === player && e.hp <= 0;
+  if (dying) {
+    tt = Math.min(tt, tGet - 0.01);                        // freeze on the ground: thrown, then lying still
+  }
   if (tt < tGet) {
     // the body slides further than the bike; worked out from the crash clock, not frame time
     const acc = BASE_MAX * 0.9, tc = Math.min(tt, f.v / acc), dist = f.v * tc - 0.5 * acc * tc * tc;
@@ -1764,6 +1837,7 @@ function poseBike(e, isPlayer, dt = STEP) {
   const hk = e.hop > 0 ? 1 - e.hop / HOP : -1;
   if (hk >= 0) m.position.y += Math.sin(hk * Math.PI) * 0.55;   // hopping over a downed bike
   const u = m.userData, down = (e.crash || 0) > 0 || (e.down || 0) > 0;
+  if (u.glb && cutPose(e, u)) return;
   if (u.glb && updateFall(e, u, dt)) return;
   if (down) { u.lean.rotation.set(0, e.ang * 0.4, clamp(e.crashDir * 1.35, -1.4, 1.4)); u.lean.position.x = Math.sin(e.ang) * 0.4; }
   else { u.lean.rotation.set(hk >= 0 ? Math.sin(hk * Math.PI * 2) * 0.14 : 0, 0, -(e.lean || 0) + (e.wob > 0 ? Math.sin(e.wob * 50) * 0.08 : 0)); u.lean.position.x = 0; }
@@ -1819,6 +1893,7 @@ function sync3D(dt) {
   const fovT = 64 + (p.speed / BASE_MAX) * 10;
   if (Math.abs(camera.fov - fovT) > 0.1) { camera.fov = lerp(camera.fov, fovT, Math.min(1, dt * 2)); camera.updateProjectionMatrix(); }
 
+  if (state === 'cut' || (state === 'results' && cut.last)) cutCamera(dt);
   if (window.__abCam && p.mesh) { // debug orbit camera for model checks
     const c = window.__abCam, v = p.mesh.localToWorld(new THREE.Vector3(c.x, c.y, c.z));
     camera.position.copy(v); camera.lookAt(p.mesh.localToWorld(new THREE.Vector3(0, c.ly || 0.9, 0)));
@@ -1954,6 +2029,13 @@ function drawHUD() {
     txt(m.text, W / 2, H * 0.27 + i * 34 * k, 28 * k, '#ffc83d', 'center');
     hctx.globalAlpha = 1;
   });
+  if (state === 'cut') {
+    const a = clamp((cut.t - 0.3) / 0.6, 0, 1), k2 = Math.min(W / 960, H / 540);
+    hctx.globalAlpha = a;
+    if (cut.kind === 'busted') txt('BUSTED!', W / 2, H * 0.3, 96 * k2, (frame >> 3) % 2 ? '#ff3b30' : '#3b82ff', 'center');
+    else txt('WRECKED', W / 2, H * 0.4, 104 * k2, '#f6efe6', 'center');
+    hctx.globalAlpha = 1;
+  }
   if (state === 'countdown') {
     const n = Math.ceil(count);
     txt(n > 3 ? 'READY' : n > 0 ? String(n) : 'GO!', W / 2, H * 0.3, 90 * k, n > 0 ? '#f6efe6' : '#55d17a', 'center');
@@ -2040,7 +2122,11 @@ function garageShow() {
   lock.hidden = owned;
   if (!owned) lock.textContent = `Locked: ${BIKES[garageTier].name} for ${money(BIKES[garageTier].cost)}`;
   if (!v) { lock.hidden = false; lock.textContent = '3D preview is not available on this device.'; return; }
-  if (!modelsReady()) { lock.hidden = false; lock.textContent = 'Loading bikes...'; return; }
+  if (!modelsReady() || !bikeLoaded(tierKind(garageTier))) {
+    lock.hidden = false; lock.textContent = 'Loading bike...';
+    if (modelsReady()) { const t = garageTier; ensureBike(tierKind(t)).then(() => { if (t === garageTier) garageShow(); }); }
+    return;
+  }
   const look = gearLook({ tier: garageTier });
   const key = [garageTier, look.bike, save.helmet || 0, save.outfit || 0, owned].join('|');
   if (key !== gv.key) {
@@ -2101,7 +2187,7 @@ function refreshGarage() {
   const bar = (lbl, v) => `<div class="stat"><span>${lbl}</span><div class="bar"><i style="width:${Math.round(v * 100)}%"></i></div></div>`;
   const owns = garageTier < save.bike ? 'Owned' : garageTier === save.bike ? 'Riding now' : `Costs ${money(b.cost)}`;
   document.getElementById('garageBody').innerHTML =
-    `<p><b>${b.name}</b> &middot; ${owns}</p>${bar('Top speed', (b.top - 0.7) / 0.65)}${bar('Acceleration', (b.acc - 0.7) / 0.7)}`;
+    `<p><b>${b.name}</b> &middot; ${owns}</p>${bar('Top speed', (b.top - 0.7) / (BIKES[BIKES.length - 1].top - 0.7))}${bar('Acceleration', (b.acc - 0.7) / (BIKES[BIKES.length - 1].acc - 0.7))}`;
   const sw = document.getElementById('garageColors');
   sw.innerHTML = '';
   for (const [c, name] of PAINTS) {
@@ -2142,7 +2228,7 @@ document.getElementById('upgradeBtn').addEventListener('click', () => {
   save.cash -= next.cost; save.bike++; persist();
   garageTier = save.bike;
   refreshGarage();
-  refreshPlayerBike();
+  ensureBike(tierKind(save.bike)).then(refreshPlayerBike);
 });
 document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => { Snd.init(); showScreen(b.dataset.go); }));
 document.getElementById('soundBtn').addEventListener('click', () => { save.sound = !save.sound; persist(); refreshMenu(); Snd.init(); });
@@ -2359,6 +2445,8 @@ requestAnimationFrame(loop);
       if (traffic.status === 'rejected') console.warn('Vehicle models failed to load, using built-in cars.', traffic.reason);
       if (state === 'attract') spawnActors();
       if (document.getElementById('garage').classList.contains('on')) refreshGarage();
+      // then the player's own bike, if it is one of the big ones
+      if (bikes.status === 'fulfilled') ensureBike(tierKind(save.bike)).then(refreshPlayerBike);
     })
     .catch(err => console.warn('Bike models failed to load, using built-in bikes.', err))
     .finally(() => { raceBtn.disabled = false; raceBtn.textContent = 'Race'; });

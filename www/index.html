@@ -65,7 +65,7 @@
   .card b { display:block; font-size:18px; }
   .card small { color:var(--mute); }
   .stat { display:grid; grid-template-columns:90px 1fr; gap:8px; align-items:center; margin:6px 0; color:var(--mute); }
-  .tiers { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin:10px 0 8px; }
+  .tiers { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; margin:10px 0 8px; }
   .tiers button { padding:8px 4px; font-size:13px; line-height:1.2; min-height:44px; }
   .tiers button[aria-selected="true"] { border-color:var(--accent2); background:#3a2b1f; }
   .tiers button.locked { color:var(--mute); }
@@ -184,7 +184,7 @@
     <p><b>Keyboard:</b> <kbd>&larr;</kbd><kbd>&rarr;</kbd> or <kbd>A</kbd><kbd>D</kbd> steer, <kbd>&uarr;</kbd>/<kbd>W</kbd> throttle, <kbd>&darr;</kbd>/<kbd>S</kbd> brake, <kbd>Z</kbd>/<kbd>J</kbd> hit left, <kbd>X</kbd>/<kbd>K</kbd> hit right, <kbd>P</kbd> pause.</p>
     <p><b>Touch:</b> the throttle is automatic. Steer with the left buttons, brake and hit with the right ones.</p>
     <p>Ride alongside a rival and hit them until they fall. Knock one down while they carry a club or chain and you take it. Crashes cost health. Lose all of it and you are wrecked. Crash with a cop next to you and you are busted.</p>
-    <p style="font-size:13px">Credits: Racing Superbike, Cafe Racer, Casual Man, Low Poly Cars, Farm Tractor and Tipping Trailer 3D models by <a href="https://vinish.dev/free-3d-models/" style="color:var(--accent2)" rel="noopener" target="_blank">vinish.dev</a>, licensed <a href="https://creativecommons.org/licenses/by/4.0/" style="color:var(--accent2)" rel="noopener" target="_blank">CC BY 4.0</a>. Changes: bikes recoloured; rider posed, recoloured, given sleeves, gloves and a helmet; cars, trucks and buses recoloured and given Nepali truck art and roof luggage. Everything else is made in code.</p>
+    <p style="font-size:13px">Credits: Racing Superbike, Cafe Racer, Sport Motorcycle, Touring Motorcycle, Casual Man, Low Poly Cars, Farm Tractor and Tipping Trailer 3D models by <a href="https://vinish.dev/free-3d-models/" style="color:var(--accent2)" rel="noopener" target="_blank">vinish.dev</a>, licensed <a href="https://creativecommons.org/licenses/by/4.0/" style="color:var(--accent2)" rel="noopener" target="_blank">CC BY 4.0</a>. Changes: bikes recoloured; rider posed, recoloured, given sleeves, gloves and a helmet; cars, trucks and buses recoloured and given Nepali truck art and roof luggage. Everything else is made in code.</p>
     <div class="row"><button data-go="menu">Back</button></div>
   </div>
 </section>
@@ -215,7 +215,7 @@
 <button id="pauseBtn" aria-label="Pause">II</button>
 
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
-<script type="module" src="game.js?v=17"></script>
+<script type="module" src="game.js?v=18"></script>
 <noscript><p style="position:fixed;inset:auto 16px 16px">Asphalt Brawl needs JavaScript and WebGL.</p></noscript>
 <script>
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
