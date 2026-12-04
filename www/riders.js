@@ -229,7 +229,7 @@ const TIER = [
   { kind: 'sport', plate: '1200', wheel: '#c9a227', second: '#141517', gloss: true, wings: true, glow: true, fatRear: true },
   // Supersport 1250RR: the same real sport bike as the Hyper, in race-replica
   // colours (your paint with white), black wheels and its own exhaust in titanium
-  { kind: 'sport', wheel: '#141518', gloss: true, fatRear: true, exhaust: '#b8bcc2', smoke: true, caliper: '#c9a227', headlight: true, underglow: true, wheelLights: true, decal: '1250RR' },
+  { kind: 'sport', wheel: '#141518', gloss: true, fatRear: true, exhaust: '#b8bcc2', smoke: true, caliper: '#c9a227', headlight: true, underglow: true, wheelLights: true, decal: '1250RR', raceScreen: true, aero: true, unicorn: true, twinExhaust: true },
 ];
 const plateCache = new Map();
 function plateTex(text, color) {
@@ -404,6 +404,53 @@ function bodyStrip(model, body, x, z0, z1, mat, width, steps = 12) {
     seg.userData.own = true;
     model.add(seg);
   }
+}
+// Where the bodywork's outer surface is at height y and position z, on one side.
+function sideSurface(model, body, side, y, z) {
+  model.updateMatrixWorld(true);
+  _rf.set(side * 1, y, z).applyMatrix4(model.matrixWorld);
+  _ray.set(_rf, _rd.set(-side, 0, 0).transformDirection(model.matrixWorld));
+  const hit = _ray.intersectObject(body, true)[0];
+  return hit ? model.worldToLocal(hit.point.clone()) : null;
+}
+// An original unicorn-head badge: arched neck, flowing mane and a spiral horn,
+// facing left on the canvas.
+function unicornTex(accent) {
+  const key = 'unicorn' + accent;
+  if (glowCache.has(key)) return glowCache.get(key);
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+  const g = c.getContext('2d');
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  const head = new Path2D();
+  head.moveTo(180, 230);                                  // back of the neck
+  head.bezierCurveTo(196, 170, 186, 120, 156, 92);        // crest of the neck
+  head.bezierCurveTo(140, 78, 124, 72, 112, 70);          // poll, behind the ear
+  head.lineTo(104, 46); head.lineTo(96, 74);              // ear
+  head.bezierCurveTo(74, 80, 52, 98, 38, 124);            // forehead to nose
+  head.bezierCurveTo(30, 138, 34, 152, 48, 152);          // muzzle
+  head.bezierCurveTo(64, 152, 74, 144, 86, 140);          // jaw
+  head.bezierCurveTo(98, 160, 96, 196, 92, 230);          // throat
+  head.closePath();
+  g.fillStyle = '#ffffff'; g.fill(head);
+  g.lineWidth = 7; g.strokeStyle = '#121214'; g.stroke(head);
+  // mane: three sweeping locks in the accent colour
+  g.fillStyle = accent;
+  for (const [x, y, dx] of [[150, 84, 46], [170, 120, 50], [184, 164, 44]]) {
+    g.beginPath(); g.moveTo(x, y);
+    g.quadraticCurveTo(x + dx, y + 6, x + dx * 0.8, y + 40);
+    g.quadraticCurveTo(x + dx * 0.4, y + 22, x - 4, y + 26);
+    g.closePath(); g.fill(); g.stroke();
+  }
+  // spiral horn, swept forward and up
+  g.fillStyle = '#ffc83d';
+  g.beginPath(); g.moveTo(90, 76); g.lineTo(46, 14); g.lineTo(108, 66); g.closePath(); g.fill(); g.stroke();
+  g.lineWidth = 3;
+  for (const t of [0.3, 0.5, 0.7]) { g.beginPath(); g.moveTo(90 - 44 * t + 4, 76 - 62 * t); g.lineTo(108 - 62 * t + 6, 66 - 52 * t); g.stroke(); }
+  // eye
+  g.fillStyle = '#121214'; g.beginPath(); g.arc(80, 104, 6, 0, 7); g.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  glowCache.set(key, t);
+  return t;
 }
 // Model name in slanted racing letters with an accent slash, on a clear background.
 function decalTex(text, accent) {
@@ -628,6 +675,50 @@ function addTierParts(model, tier, look, body) {
       const p = model.worldToLocal(hit.point.clone());
       const d = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.075), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -4 }));
       d.position.set(p.x + side * 0.004, p.y, p.z); d.rotation.y = side * Math.PI / 2; d.userData.own = true;
+      model.add(d);
+    }
+  }
+  if (tier.twinExhaust) {
+    // a matching silencer on the right: mirror the model's own exhaust pipes,
+    // can and carbon end cap, so the new can is plumbed into the engine too
+    const parts = [];
+    body.traverse(o => { if (o.isMesh && !o.userData.own && ['Exhaust', 'Titanium', 'Carbon'].includes(o.material.name)) parts.push(o); });
+    for (const o of parts) {
+      if (o.parent && /Swingarm/.test(o.parent.name)) continue;            // the swingarm's carbon guard is already symmetric
+      const m = o.clone();
+      m.material = o.material.clone(); m.material.side = THREE.DoubleSide;  // mirroring turns the faces inside out
+      m.scale.x *= -1; m.userData.own = true;
+      o.parent.add(m);
+    }
+  }
+  if (tier.raceScreen) {
+    // tall smoked race screen, carrying on up and back from the stock one
+    const screen = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.15, 20, 1, true, -0.95, 1.9),
+      new THREE.MeshPhysicalMaterial({ color: '#2b313a', transparent: true, opacity: 0.7, roughness: 0.05, metalness: 0.3, clearcoat: 1, side: THREE.DoubleSide }));
+    screen.rotation.x = -0.95; screen.position.set(0, 1.04, 0.374);   // same lower edge, shorter so it clears the helmet screen.userData.own = true;
+    model.add(screen);
+  }
+  if (tier.aero) {
+    // two carbon winglets per side, set flush onto the fairing
+    const carbon = std('#141517', { roughness: 0.3, metalness: 0.4 });
+    for (const side of [-1, 1]) for (const [y, z, sz] of [[0.74, 0.5, 1], [0.64, 0.46, 0.8]]) {
+      const p = sideSurface(model, body, side, y, z);
+      if (!p) continue;
+      const w = new THREE.Mesh(new THREE.BoxGeometry(0.16 * sz, 0.014, 0.19 * sz), carbon);
+      w.position.set(p.x + side * 0.075 * sz, y, z); w.rotation.z = side * 0.28; w.castShadow = true; w.userData.own = true;
+      model.add(w);
+    }
+  }
+  if (tier.unicorn) {
+    // unicorn badge on each tail side panel, facing forward on both sides
+    const mat = new THREE.MeshStandardMaterial({ map: unicornTex(lightCol), transparent: true, roughness: 0.4, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4 });
+    for (const side of [-1, 1]) {
+      const p = sideSurface(model, body, side, 0.83, -0.52);
+      if (!p) continue;
+      const d = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.15), mat);
+      d.position.set(p.x + side * 0.004, p.y, p.z); d.rotation.y = side * Math.PI / 2;
+      if (side < 0) d.scale.x = -1;
+      d.userData.own = true;
       model.add(d);
     }
   }
