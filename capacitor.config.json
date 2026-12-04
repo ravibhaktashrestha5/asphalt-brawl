@@ -3,6 +3,7 @@
   "appName": "Asphalt Brawl",
   "webDir": "www",
   "android": {
-    "backgroundColor": "#14110f"
+    "backgroundColor": "#14110f",
+    "allowMixedContent": true
   }
 }

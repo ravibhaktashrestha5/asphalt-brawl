@@ -65,6 +65,17 @@
   .card b { display:block; font-size:18px; }
   .card small { color:var(--mute); }
   .stat { display:grid; grid-template-columns:90px 1fr; gap:8px; align-items:center; margin:6px 0; color:var(--mute); }
+  .tiers { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; margin:10px 0 8px; }
+  .tiers button { padding:8px 4px; font-size:13px; line-height:1.2; min-height:44px; }
+  .tiers button[aria-selected="true"] { border-color:var(--accent2); background:#3a2b1f; }
+  .tiers button.locked { color:var(--mute); }
+  .viewer { position:relative; border-radius:12px; overflow:hidden; background:radial-gradient(circle at 50% 40%, #3b3029, #16120f 70%); aspect-ratio:16/9; max-height:34vh; max-height:34dvh; margin:0 auto; }
+  .viewer canvas { position:static; inset:auto; display:block; width:100%; height:100%; }
+  .lockTag { position:absolute; inset:auto 0 12px 0; text-align:center; font-weight:900; color:#f6efe6; text-shadow:0 2px 6px #000; }
+  .swLabel { margin:12px 0 6px; color:var(--mute); }
+  .swatches { display:flex; flex-wrap:wrap; gap:10px; }
+  .swatches button { width:44px; height:44px; min-height:0; padding:0; border-radius:50%; border:3px solid #2c241e; }
+  .swatches button[aria-checked="true"] { border-color:#f6efe6; box-shadow:0 0 0 2px var(--accent); }
   .bar { height:10px; background:#2c241e; border-radius:6px; overflow:hidden; }
   .bar i { display:block; height:100%; background:linear-gradient(90deg,var(--accent),var(--accent2)); }
   table { width:100%; border-collapse:collapse; margin-top:8px; font-size:15px; }
@@ -91,6 +102,8 @@
   #mpPlayers li { display:flex; align-items:center; gap:10px; padding:8px 12px; border-radius:10px; background:#241d18; }
   #mpPlayers i { width:14px; height:14px; border-radius:50%; flex:none; }
   #mpStatus { min-height:1.4em; color:var(--accent2); }
+  .check { display:flex; align-items:center; gap:10px; margin:12px 0 0; min-height:44px; color:var(--mute); font-size:15px; }
+  .check input { width:22px; height:22px; min-height:0; accent-color:var(--accent); }
   .roomcode { font-size:34px; letter-spacing:8px; font-weight:900; color:var(--accent2); }
   [hidden] { display:none !important; }
   @media (max-height:420px) { .panel { padding:14px 16px; } h1 { font-size:36px; } .tb { transform:scale(.88); transform-origin:bottom; } }
@@ -119,9 +132,9 @@
   <div class="panel">
     <h2>Multiplayer</h2>
     <div id="mpConnect">
-      <p>Race and fight up to 7 friends online. Create a room and share its code, or join a friend's room.</p>
+      <p>Race and fight up to 7 friends. Create a room and share its code, or join a friend's room. On the same Wi-Fi, type the address the room server shows when it starts.</p>
       <label class="field">Your name <input id="mpName" maxlength="16" autocomplete="nickname" placeholder="Rider"></label>
-      <label class="field">Server <input id="mpServer" inputmode="url" autocomplete="off" spellcheck="false" placeholder="wss://your-server.example"></label>
+      <label class="field">Server <input id="mpServer" inputmode="url" autocomplete="off" spellcheck="false" placeholder="192.168.1.5 or wss://..."></label>
       <div class="row"><button class="primary" id="mpCreate">Create room</button></div>
       <div class="join">
         <input id="mpCode" maxlength="4" autocomplete="off" spellcheck="false" placeholder="CODE" aria-label="Room code">
@@ -134,6 +147,7 @@
       <p>Share the code. The host picks the road and starts the race.</p>
       <ul id="mpPlayers" aria-label="Riders in the room"></ul>
       <label class="field">Road <select id="mpTrack"></select></label>
+      <label class="check" id="mpBotsRow"><input type="checkbox" id="mpBots" checked> Fill empty spots with CPU riders</label>
       <div class="row"><button class="primary" id="mpStart">Start race</button><button id="mpLeave">Leave room</button></div>
     </div>
     <p id="mpStatus" role="status" aria-live="polite"></p>
@@ -153,7 +167,15 @@
   <div class="panel">
     <h2>Garage</h2>
     <p>Cash: <span class="cash" data-cash>Rs 0</span></p>
+    <div class="tiers" id="garageTiers" role="tablist" aria-label="Bikes"></div>
+    <div class="viewer"><canvas id="garageView" aria-label="Your bike, turning slowly"></canvas><div class="lockTag" id="garageLock" hidden></div></div>
     <div id="garageBody"></div>
+    <p class="swLabel">Bike colour</p>
+    <div class="swatches" id="garageColors" role="radiogroup" aria-label="Bike colour"></div>
+    <p class="swLabel">Helmet</p>
+    <div class="swatches" id="garageHelmets" role="radiogroup" aria-label="Helmet design"></div>
+    <p class="swLabel">Outfit</p>
+    <div class="swatches" id="garageOutfits" role="radiogroup" aria-label="Riding outfit"></div>
     <div class="row"><button class="primary" id="upgradeBtn">Upgrade</button><button data-go="menu">Back</button></div>
   </div>
 </section>
@@ -165,7 +187,7 @@
     <p><b>Keyboard:</b> <kbd>&larr;</kbd><kbd>&rarr;</kbd> or <kbd>A</kbd><kbd>D</kbd> steer, <kbd>&uarr;</kbd>/<kbd>W</kbd> throttle, <kbd>&darr;</kbd>/<kbd>S</kbd> brake, <kbd>Z</kbd>/<kbd>J</kbd> hit left, <kbd>X</kbd>/<kbd>K</kbd> hit right, <kbd>P</kbd> pause.</p>
     <p><b>Touch:</b> the throttle is automatic. Steer with the left buttons, brake and hit with the right ones.</p>
     <p>Ride alongside a rival and hit them until they fall. Knock one down while they carry a club or chain and you take it. Crashes cost health. Lose all of it and you are wrecked. Crash with a cop next to you and you are busted.</p>
-    <p style="font-size:13px">Credits: Racing Superbike, Cafe Racer, Casual Man, Low Poly Cars, Farm Tractor and Tipping Trailer 3D models by <a href="https://vinish.dev/free-3d-models/" style="color:var(--accent2)" rel="noopener" target="_blank">vinish.dev</a>, licensed <a href="https://creativecommons.org/licenses/by/4.0/" style="color:var(--accent2)" rel="noopener" target="_blank">CC BY 4.0</a>. Changes: bikes recoloured; rider posed, recoloured, given sleeves, gloves and a helmet; cars, trucks and buses recoloured and given Nepali truck art and roof luggage. Everything else is made in code.</p>
+    <p style="font-size:13px">Credits: Racing Superbike, Cafe Racer, Sport Motorcycle, Touring Motorcycle, Casual Man, Low Poly Cars, Farm Tractor and Tipping Trailer 3D models by <a href="https://vinish.dev/free-3d-models/" style="color:var(--accent2)" rel="noopener" target="_blank">vinish.dev</a>, licensed <a href="https://creativecommons.org/licenses/by/4.0/" style="color:var(--accent2)" rel="noopener" target="_blank">CC BY 4.0</a>. Changes: bikes recoloured; rider posed, recoloured, given sleeves, gloves and a helmet; cars, trucks and buses recoloured and given Nepali truck art and roof luggage. Everything else is made in code.</p>
     <div class="row"><button data-go="menu">Back</button></div>
   </div>
 </section>
@@ -196,7 +218,7 @@
 <button id="pauseBtn" aria-label="Pause">II</button>
 
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
-<script type="module" src="game.js?v=13"></script>
+<script type="module" src="game.js?v=20"></script>
 <noscript><p style="position:fixed;inset:auto 16px 16px">Asphalt Brawl needs JavaScript and WebGL.</p></noscript>
 <script>
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
