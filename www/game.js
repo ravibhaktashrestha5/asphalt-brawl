@@ -1,7 +1,7 @@
 // Asphalt Brawl: motorbike combat racing across Nepal.
 // Real 3D (Three.js) with procedurally generated textures. All art is made in code.
 import * as THREE from './vendor/three.module.min.js';
-import { loadModels, modelsReady, makeBikeGLB, poseArms, poseFallen, attachRider, makePedestrian } from './riders.js';
+import { loadModels, modelsReady, makeBikeGLB, poseArms, poseFallen, attachRider, makePedestrian, TIER_COUNT } from './riders.js';
 import { Net, defaultServer } from './net.js';
 import { loadVehicles, vehiclesReady, makeVehicleGLB, pickModel } from './vehicles.js';
 
@@ -38,6 +38,14 @@ const RIVALS = [
   { name: 'Rocky', jacket: '#d8d8d8', helmet: '#c0392b', bike: '#b8b8b8', pants: '#2c3e50', weapon: 'chain', variant: 'cafe' },
 ];
 const PLAYER_LOOK = { jacket: '#c4361c', helmet: '#f4f4f2', helmetA: '#d6262b', helmetB: '#1f3f9f', bike: '#c41e24', pants: '#3b4a66' };
+// Paints the player can pick in the garage.
+const PAINTS = [['#c41e24', 'Red'], ['#1f5fd1', 'Blue'], ['#1f9d4c', 'Green'], ['#f6c623', 'Yellow'], ['#ff6a1a', 'Orange'], ['#7d3c98', 'Purple'], ['#f2f2f2', 'White'], ['#1e1e1e', 'Black']];
+// The player's bike as it looks now: the bike owned and the paint chosen.
+// In a room the rider keeps the slot colours so players can tell each other apart.
+function playerLook() {
+  if (mp.look) return Object.assign({}, mp.look, { tier: save.bike });
+  return Object.assign({}, PLAYER_LOOK, { tier: save.bike, bike: save.paint || PLAYER_LOOK.bike });
+}
 // One look per multiplayer slot, so every rider in a room looks different.
 const MP_LOOKS = [
   { jacket: '#c4361c', helmet: '#f4f4f2', helmetA: '#d6262b', helmetB: '#1f3f9f', bike: '#c41e24', pants: '#3b4a66' },
@@ -437,6 +445,28 @@ function groundAt(i, off) {
   if (w <= ROAD_W + 26) return y;
   return y + (groundY - y) * Math.min(1, (w - ROAD_W - 26) / 64);
 }
+// Footprint of each kind of roadside object in metres: [along the road, across].
+// The ground under a big object is not level, so a single height at its
+// centre leaves corners hanging over the slope.
+const FOOT = { tea: [7.5, 8.5], pine: [3, 3], sal: [6, 6], rhodo: [3, 3], banana: [2, 2], flags: [15, 1], chorten: [3.8, 3.8], pagoda: [9.5, 9.5], house: [8.9, 7.4], rock: [3, 3], cliff: [20, 16], mani: [11, 1.6] };
+const BUILT = new Set(['house', 'pagoda', 'chorten']);   // these carry stone foundations
+// Height to stand a roadside object on. Natural things settle to the lowest
+// ground under them; buildings sit on the highest point and their foundations
+// fill in below.
+function sceneryBase(i, s) {
+  const fp = FOOT[s.type];
+  if (!fp) return groundAt(i, s.off);
+  const da = Math.max(1, Math.round(fp[0] / 2 / SEGM)), dw = fp[1] / 2 / MX;
+  let lo = Infinity, hi = -Infinity;
+  for (const a of [-da, 0, da]) for (const b of [-dw, 0, dw]) {
+    const g = groundAt(i + a, s.off + b);
+    if (g < lo) lo = g;
+    if (g > hi) hi = g;
+  }
+  // on tight bends the real slope can fall further than these samples show, so
+  // natural things sink a little deeper the steeper their patch of ground is
+  return BUILT.has(s.type) ? hi : lo - (hi - lo) * 0.35 - (s.type === 'cliff' ? 3 : 0);
+}
 // Nose-up angle of the road at d, for tilting vehicles to match the slope.
 const _p1 = { x: 0, y: 0, z: 0, h: 0 }, _p2 = { x: 0, y: 0, z: 0, h: 0 };
 function roadPitch(d) {
@@ -649,7 +679,7 @@ function buildScenery() {
     ci = Math.floor(seg.i / CHUNK);
     for (const s of seg.sprites) {
       trackPos(seg.i * SEG, s.off, P);
-      P.y = groundAt(seg.i, s.off);
+      P.y = sceneryBase(seg.i, s);
       const ry = -P.h, r = s.r === undefined ? 0.5 : s.r, sc = 0.8 + r * 0.6;
       switch (s.type) {
         case 'tea':
@@ -690,7 +720,7 @@ function buildScenery() {
           }
           break;
         case 'chorten':
-          b('plinth', G.box, stone).add(M(P, ry, 0, -6, 0, 3.8, 6.1, 3.8));
+          b('plinth', G.box, stone).add(M(P, ry, 0, -20, 0, 3.8, 20.1, 3.8));
           b('white', G.box, white).add(M(P, ry, 0, 0, 0, 3.4, 1.0, 3.4));
           b('red', G.box, red).add(M(P, ry, 0, 0.9, 0, 3.45, 0.14, 3.45));
           b('white', G.box, white).add(M(P, ry, 0, 1.0, 0, 2.7, 0.8, 2.7));
@@ -700,7 +730,7 @@ function buildScenery() {
           b('gold', G.cone, gold).add(M(P, ry, 0, 4.3, 0, 0.7, 2.4, 0.7));
           break;
         case 'pagoda':
-          b('stoneB', G.box, lam('#9b8a72')).add(M(P, ry, 0, -9, 0, 9.5, 9.9, 9.5));
+          b('stoneB', G.box, lam('#9b8a72')).add(M(P, ry, 0, -18, 0, 9.5, 18.9, 9.5));
           b('brickB', G.box, brick).add(M(P, ry, 0, 0.9, 0, 6, 3.2, 6), col('#c86a55'));
           b('roof', G.roof, roofWood).add(M(P, ry, 0, 4.0, 0, 10.5, 2.3, 10.5));
           b('brickB', G.box, brick).add(M(P, ry, 0, 6.2, 0, 4.2, 2.2, 4.2), col('#c86a55'));
@@ -712,7 +742,7 @@ function buildScenery() {
         case 'house': {
           const floors = 2 + ((r * 3) | 0), hh = floors * 3;
           const tc = ['#ffffff', '#ffffff', '#f0d8c8', '#ffe4b8', '#dfe8f0'][(r * 5) | 0];
-          b('plinth', G.box, stone).add(M(P, ry, 0, -9, 0, 7.4, 9.2, 8.9));   // stone base into the slope
+          b('plinth', G.box, stone).add(M(P, ry, 0, -18, 0, 7.4, 18.2, 8.9));   // stone base into the slope
           b('brickB', G.box, brick).add(M(P, ry, 0, 0, 0, 7, hh, 8.5), col(tc));
           b('white', G.box, white).add(M(P, ry, 0, hh, 0, 7.3, 0.45, 8.8));
           b('tank', G.cyl, lam('#1f1f1f')).add(M(P, ry, 1.5, hh + 0.45, 2, 1.3, 1.5, 1.3));
@@ -990,7 +1020,7 @@ function msg(text) { msgs.push({ text, t: 2.2 }); if (msgs.length > 3) msgs.shif
 
 function resetPlayer() {
   const b = BIKES[save.bike];
-  Object.assign(player, mp.look || PLAYER_LOOK, {
+  Object.assign(player, playerLook(), {
     d: startD, x: 0, speed: 0, max: BASE_MAX * b.top, acc: (BASE_MAX / 4.2) * b.acc, hp: 100,
     crash: 0, ang: 0, crashDir: 1, swing: 0, side: 1, hit: false, weapon: 'fists', lean: 0, steer: 0, inv: 0, ko: 0, name: 'You', fall: null, hop: 0,
   });
@@ -1000,7 +1030,7 @@ function spawnActors() {
   actors = new THREE.Group();
   scene.add(actors);
   const mk = look => (modelsReady() ? makeBikeGLB(look) : makeBike(look));
-  player.mesh = mk(mp.look || PLAYER_LOOK); actors.add(player.mesh);
+  player.mesh = mk(playerLook()); actors.add(player.mesh);
   for (const r of rivals) { r.mesh = mk(r); actors.add(r.mesh); }
   cop.mesh = mk(COP_LOOK); cop.mesh.visible = false; actors.add(cop.mesh);
   for (const c of cars) { c.mesh = makeTraffic(c); actors.add(c.mesh); }
@@ -1923,7 +1953,7 @@ function showScreen(id) {
   pauseBtn.classList.toggle('on', racing);
   if (id === 'menu') refreshMenu();
   if (id === 'tracks') refreshTracks();
-  if (id === 'garage') refreshGarage();
+  if (id === 'garage') { garageTier = save.bike; refreshGarage(); }
   if (id === 'mp') mpRender();
 }
 function refreshMenu() {
@@ -1950,21 +1980,108 @@ function refreshTracks() {
     list.appendChild(card);
   });
 }
+// ---------- garage: a turning 3D view of each bike ----------
+let garageTier = 0;
+const gv = { renderer: null, scene: null, camera: null, bike: null, key: '', raf: 0 };
+function garageViewer() {
+  if (gv.renderer) return gv;
+  const canvas = document.getElementById('garageView');
+  try { gv.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); } catch (e) { return null; }
+  gv.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  gv.renderer.outputColorSpace = THREE.SRGBColorSpace;
+  gv.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  gv.scene = new THREE.Scene();
+  // soft studio reflections, so chrome and gold parts do not render black
+  const pm = new THREE.PMREMGenerator(gv.renderer), studio = new THREE.Scene();
+  const dome = new THREE.SphereGeometry(10, 24, 12), dc = [], top = new THREE.Color('#fff1dd'), low = new THREE.Color('#2a211b');
+  for (let i = 0; i < dome.attributes.position.count; i++) { const c = low.clone().lerp(top, (dome.attributes.position.getY(i) / 10 + 1) / 2); dc.push(c.r, c.g, c.b); }
+  dome.setAttribute('color', new THREE.Float32BufferAttribute(dc, 3));
+  studio.add(new THREE.Mesh(dome, new THREE.MeshBasicMaterial({ side: THREE.BackSide, vertexColors: true })));
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), new THREE.MeshBasicMaterial({ color: '#ffffff' }));
+  panel.position.set(0, 6, 4); panel.lookAt(0, 0, 0); studio.add(panel);
+  gv.scene.environment = pm.fromScene(studio, 0.03).texture;
+  pm.dispose();
+  gv.scene.add(new THREE.HemisphereLight('#fff4e6', '#3a2e26', 1.4));
+  const key = new THREE.DirectionalLight('#ffffff', 2.2); key.position.set(3, 5, 4); gv.scene.add(key);
+  const rim = new THREE.DirectionalLight('#9fc4ff', 1.2); rim.position.set(-4, 2, -3); gv.scene.add(rim);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(1.6, 48), new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.35 }));
+  floor.rotation.x = -Math.PI / 2; gv.scene.add(floor);
+  gv.camera = new THREE.PerspectiveCamera(32, 16 / 9, 0.1, 50);
+  gv.camera.position.set(2.0, 1.25, 2.3); gv.camera.lookAt(0, 0.7, 0);
+  return gv;
+}
+function garageShow() {
+  const v = garageViewer();
+  const lock = document.getElementById('garageLock');
+  const owned = garageTier <= save.bike;
+  lock.hidden = owned;
+  if (!owned) lock.textContent = `Locked: ${BIKES[garageTier].name} for ${money(BIKES[garageTier].cost)}`;
+  if (!v || !modelsReady()) { if (!owned) return; lock.hidden = false; lock.textContent = 'Loading bikes...'; return; }
+  const look = Object.assign({}, PLAYER_LOOK, { tier: garageTier, bike: save.paint || PLAYER_LOOK.bike });
+  const key = garageTier + look.bike + owned;
+  if (key !== gv.key) {
+    if (gv.bike) gv.scene.remove(gv.bike);
+    gv.bike = makeBikeGLB(look);
+    if (!owned) {
+      // a locked bike shows as a dark silhouette until it is bought
+      const shade = new THREE.MeshStandardMaterial({ color: '#0d0b0a', roughness: 0.9 });
+      gv.bike.traverse(o => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(() => shade) : shade; });
+    }
+    gv.scene.add(gv.bike);
+    gv.key = key;
+  }
+  if (!gv.raf) gv.raf = requestAnimationFrame(garageSpin);
+}
+function garageSpin(t) {
+  gv.raf = 0;
+  if (!document.getElementById('garage').classList.contains('on') || !gv.bike) return;
+  const c = gv.renderer.domElement, w = c.clientWidth, h = c.clientHeight;
+  if (w && (c.width !== Math.round(w * gv.renderer.getPixelRatio()))) { gv.renderer.setSize(w, h, false); gv.camera.aspect = w / h; gv.camera.updateProjectionMatrix(); }
+  gv.bike.rotation.y = window.__garageAngle ?? t * 0.0005;   // __garageAngle: debug hook for screenshots
+  gv.renderer.render(gv.scene, gv.camera);
+  gv.raf = requestAnimationFrame(garageSpin);
+}
 function refreshGarage() {
   refreshMenu();
-  const b = BIKES[save.bike], next = BIKES[save.bike + 1];
+  const b = BIKES[garageTier], next = BIKES[save.bike + 1];
+  const tabs = document.getElementById('garageTiers');
+  tabs.innerHTML = '';
+  BIKES.forEach((k, i) => {
+    const bt = document.createElement('button');
+    bt.setAttribute('role', 'tab');
+    bt.setAttribute('aria-selected', String(i === garageTier));
+    bt.className = i > save.bike ? 'locked' : '';
+    bt.textContent = (i > save.bike ? '\u{1F512} ' : '') + k.name;
+    bt.addEventListener('click', () => { garageTier = i; refreshGarage(); });
+    tabs.appendChild(bt);
+  });
   const bar = (lbl, v) => `<div class="stat"><span>${lbl}</span><div class="bar"><i style="width:${Math.round(v * 100)}%"></i></div></div>`;
+  const owns = garageTier < save.bike ? 'Owned' : garageTier === save.bike ? 'Riding now' : `Costs ${money(b.cost)}`;
   document.getElementById('garageBody').innerHTML =
-    `<p>Your bike: <b>${b.name}</b></p>${bar('Top speed', (b.top - 0.7) / 0.65)}${bar('Acceleration', (b.acc - 0.7) / 0.7)}` +
-    (next ? `<p>Next: <b>${next.name}</b> for <span class="cash">${money(next.cost)}</span></p>` : '<p>You own the fastest bike in Nepal.</p>');
+    `<p><b>${b.name}</b> &middot; ${owns}</p>${bar('Top speed', (b.top - 0.7) / 0.65)}${bar('Acceleration', (b.acc - 0.7) / 0.7)}`;
+  const sw = document.getElementById('garageColors');
+  sw.innerHTML = '';
+  for (const [c, name] of PAINTS) {
+    const bt = document.createElement('button');
+    bt.setAttribute('role', 'radio');
+    bt.setAttribute('aria-label', name);
+    bt.setAttribute('aria-checked', String((save.paint || PLAYER_LOOK.bike) === c));
+    bt.style.background = c;
+    bt.addEventListener('click', () => { save.paint = c; persist(); refreshGarage(); if (state === 'attract') spawnActors(); });
+    sw.appendChild(bt);
+  }
   const ub = document.getElementById('upgradeBtn');
   ub.disabled = !next || save.cash < next.cost;
-  ub.textContent = next ? `Buy ${next.name}` : 'Maxed out';
+  ub.textContent = next ? `Buy ${next.name} (${money(next.cost)})` : 'Maxed out';
+  garageShow();
 }
 document.getElementById('upgradeBtn').addEventListener('click', () => {
   const next = BIKES[save.bike + 1];
   if (!next || save.cash < next.cost) return;
-  save.cash -= next.cost; save.bike++; persist(); refreshGarage();
+  save.cash -= next.cost; save.bike++; persist();
+  garageTier = save.bike;
+  refreshGarage();
+  if (state === 'attract') spawnActors();
 });
 document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => { Snd.init(); showScreen(b.dataset.go); }));
 document.getElementById('soundBtn').addEventListener('click', () => { save.sound = !save.sound; persist(); refreshMenu(); Snd.init(); });
@@ -2188,7 +2305,7 @@ requestAnimationFrame(loop);
 // Debug hook for automated checks.
 window.__ab = {
   get state() { return state; }, player, startRace, input, cop, save, mp,
-  get rivals() { return rivals; }, get cars() { return cars; }, get segs() { return segs; }, crash, runOver, get peds() { return peds; },
+  get rivals() { return rivals; }, get cars() { return cars; }, get segs() { return segs; }, get world() { return world; }, THREE, trackPos, groundAt, sceneryBase, crash, runOver, get peds() { return peds; },
   step(n) { for (let i = 0; i < n; i++) update(STEP); render(STEP); },
   tick(n) { for (let i = 0; i < n; i++) update(STEP); },
   info() { return renderer.info.render; },
