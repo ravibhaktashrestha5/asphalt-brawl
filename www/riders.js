@@ -456,39 +456,53 @@ function groundGlowTex(shape, color) {
 // separate feather stripes fanning out from a projector beside the bike.
 // u runs outwards from the bike, v from the front (projector) to the back.
 function wingTex(color) {
-  const key = 'wingp' + color;
+  const key = 'wingp2' + color;
   if (glowCache.has(key)) return glowCache.get(key);
   const W = 256, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d');
-  g.strokeStyle = color; g.lineCap = 'round';
-  g.shadowColor = color; g.shadowBlur = 10;
-  const N = 18;
+  g.fillStyle = color; g.shadowColor = color; g.shadowBlur = 8;
+  // Feathers grow from the wing's leading edge beside the bike: short and
+  // nearly sideways at the front, longer and swept back further down, the
+  // last ones running straight back to form the wing tip at the tail.
+  const N = 15, feathers = [];
   for (let k = 0; k < N; k++) {
     const t = k / (N - 1);
-    const y0 = (0.04 + t * 0.78) * H;                         // feathers start one after another down the bike's side
-    const ang = (12 + t * 62) * Math.PI / 180;                // flat near the projector, steeper towards the back
-    const len = (0.26 + Math.sin(Math.min(1, t * 1.25) * Math.PI * 0.62) * 0.62) * W * 1.25;
-    const x0 = 6 + t * 10;
-    g.lineWidth = 15 - t * 4;
-    g.beginPath(); g.moveTo(x0, y0);
-    g.quadraticCurveTo(x0 + Math.cos(ang) * len * 0.55, y0 + Math.sin(ang) * len * 0.35, x0 + Math.cos(ang) * len, y0 + Math.sin(ang) * len);
-    g.stroke();
+    const bx = 8 + t * 6, by = (0.05 + 0.46 * t) * H;        // root on the leading edge
+    const ang = (14 + 70 * Math.pow(t, 1.15)) * Math.PI / 180;
+    let len = W * (0.5 + 0.75 * t);
+    const tipY = by + Math.sin(ang) * len;
+    if (tipY > H * 0.97) len *= (H * 0.97 - by) / (tipY - by);
+    const tipX = bx + Math.cos(ang) * len;
+    if (tipX > W * 0.97) len *= (W * 0.97 - bx) / (tipX - bx);
+    feathers.push({ bx, by, ang, len, wid: H * (0.028 + 0.01 * t) });
+  }
+  for (const f of feathers.reverse()) {
+    const ca = Math.cos(f.ang), sa = Math.sin(f.ang), nx = -sa, ny = ca;   // along and across the feather
+    const at = d => [f.bx + ca * d, f.by + sa * d];
+    const [x1, y1] = at(f.len * 0.72), [xt, yt] = at(f.len);
+    g.beginPath();
+    g.moveTo(f.bx - nx * f.wid * 0.35, f.by - ny * f.wid * 0.35);
+    g.lineTo(x1 - nx * f.wid * 0.5, y1 - ny * f.wid * 0.5);         // full width most of the way
+    g.lineTo(xt, yt);                                                 // pointed tip
+    g.lineTo(x1 + nx * f.wid * 0.5, y1 + ny * f.wid * 0.5);
+    g.lineTo(f.bx + nx * f.wid * 0.35, f.by + ny * f.wid * 0.35);
+    g.closePath(); g.fill();
   }
   // the beam from the projector to the first feathers
-  const beam = g.createRadialGradient(4, 6, 2, 4, 6, 70);
+  const beam = g.createRadialGradient(6, 8, 2, 6, 8, 60);
   beam.addColorStop(0, color); beam.addColorStop(1, 'rgba(0,0,0,0)');
-  g.shadowBlur = 0; g.fillStyle = beam; g.fillRect(0, 0, 90, 90);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  glowCache.set(key, t);
-  return t;
+  g.shadowBlur = 0; g.fillStyle = beam; g.fillRect(0, 0, 80, 80);
+  const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
+  glowCache.set(key, tx);
+  return tx;
 }
 function wingProjectors(model, color) {
   const mat = new THREE.MeshBasicMaterial({ map: wingTex(color), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4 });
   const led = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 3 });
   for (const side of [-1, 1]) {
-    const w = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 2.1).rotateX(-Math.PI / 2), mat);
+    const w = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 2.4).rotateX(-Math.PI / 2), mat);
     // inner edge beside the bike, projector end at the front (model +z is forward)
-    w.position.set(side * (0.24 + 0.575), 0.02, 0.45 - 2.1 / 2);
+    w.position.set(side * (0.22 + 0.675), 0.02, 0.5 - 2.4 / 2);
     w.scale.set(side, 1, -1);
     w.renderOrder = 2; w.userData.own = true;
     model.add(w);
