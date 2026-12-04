@@ -831,7 +831,9 @@ function addTierParts(model, tier, look, body) {
     const neon = new THREE.MeshStandardMaterial({ color: lightCol, emissive: lightCol, emissiveIntensity: 2.2 });
     part(new THREE.BoxGeometry(0.03, 0.01, 0.8), neon, 0, 0.18, -0.05).castShadow = false;
     // between the wheels only: the wheelbase runs from about z -0.6 (rear) to +0.45 (front)
-    groundGlow(model, 'star', lightCol, 1.6, 1.6).position.z = -0.08;
+    // a star whose points stop just inside the side rails, and small stars in the gaps
+    groundGlow(model, 'star', lightCol, 0.9, 0.9).position.z = -0.08;
+    for (const x of [-0.36, 0.36]) for (const z of [-0.36, 0.2]) groundGlow(model, 'star', lightCol, 0.2, 0.2).position.set(x, 0.021, z);
     neonRails(model, lightCol);
     wheelArcs(body, lightCol);
     if (fitsSuper) {

@@ -462,6 +462,11 @@ function trackPos(d, x, out = _tp) {
 // centre line. Matches the terrain strips in buildWorld: a flat shoulder at
 // road height, then an embankment down to the valley floor (or the river bank).
 const ROAD_W = 1.12 * MX;
+// Ground height under any point: road, shoulder or embankment, blended along the road.
+function groundUnder(d, x) {
+  const s = clamp(d / SEG, 0, N - 1.001), i = Math.floor(s);
+  return lerp(groundAt(i, x), groundAt(i + 1, x), s - i);
+}
 function groundAt(i, off) {
   const y = cy[clamp(i, 0, N)], w = Math.abs(off) * MX;
   if (w <= ROAD_W) return y;
@@ -1525,7 +1530,7 @@ function updatePlayer(dt) {
       }
     }
   }
-  p.x = clamp(p.x, -3, 3);
+  p.x = clamp(p.x, T.river ? -2.1 : -3, 3);                    // stop at the river bank
   p.speed = clamp(p.speed, 0, p.max);
   p.d += p.speed * dt;
   p.lean = lerp(p.lean, p.steer * 0.32 + seg.curve * pct * 0.05, Math.min(1, dt * 6));
@@ -1851,7 +1856,7 @@ function poseBike(e, isPlayer, dt = STEP) {
   m.visible = (isPlayer || (e.d - player.d > -620 && e.d - player.d < SEG * 350)) && (e !== cop || cop.active);
   if (!m.visible) return;
   trackPos(e.d, e.x, _a);
-  m.position.set(_a.x, _a.y + 0.03, _a.z);
+  m.position.set(_a.x, groundUnder(e.d, e.x) + 0.03, _a.z);   // off the road the ground can fall away
   m.rotation.set(roadPitch(e.d), -_a.h, 0, 'YXZ');
   const hk = e.hop > 0 ? 1 - e.hop / HOP : -1;
   if (hk >= 0) m.position.y += Math.sin(hk * Math.PI) * 0.55;   // hopping over a downed bike
