@@ -1033,10 +1033,13 @@ function poseStatic(u) {
 }
 
 // Hands on the grips; the swinging arm reaches out to the side.
-export function poseArms(u, swingSide, k) {
+// to: optional point in the model's space for the moving hand to reach
+// instead of the usual raised swing (and elbow: which way its elbow points).
+export function poseArms(u, swingSide, k, to, elbow) {
   const key = swingSide * 10 + Math.round(k * 20);
-  if (key === u.armKey) return;
-  u.armKey = key;
+  if (to) u.armKey = null;
+  else if (key === u.armKey) return;
+  else u.armKey = key;
   const { bones: b, fit } = u;
   u.lean.updateWorldMatrix(true, false);
   u.model.updateWorldMatrix(false, false);
@@ -1049,8 +1052,8 @@ export function poseArms(u, swingSide, k) {
     const grip = _t3.set(fit.grip.x * sx, fit.grip.y, fit.grip.z);
     let hintV = _hint.set(fit.elbowHint.x * sx, fit.elbowHint.y, fit.elbowHint.z);
     if (side === swingSide && k > 0) {
-      grip.lerp(_t2.set(0.9 * sx, 1.32, 0.05), k);
-      hintV = _hint.set(0.3 * sx, 1, -0.6);
+      grip.lerp(to ? _t2.set(to.x * sx, to.y, to.z) : _t2.set(0.9 * sx, 1.32, 0.05), k);
+      hintV = elbow ? _hint.set(elbow.x * sx, elbow.y, elbow.z) : _hint.set(0.3 * sx, 1, -0.6);
     }
     const target = toWorld(u, grip, new THREE.Vector3());
     const hint = dirWorld(u, hintV, new THREE.Vector3());
@@ -1058,6 +1061,20 @@ export function poseArms(u, swingSide, k) {
     aimBone(up, lo, _E);
     aimBone(lo, hd, _H);
   }
+}
+
+// Head down (droop 0..1) and turned to the side (turn, -1..1), for a rider
+// who just lost. poseHead(u, 0, 0) puts it back.
+const _down = new THREE.Vector3(0, -0.25, 1).normalize();
+export function poseHead(u, droop, turn) {
+  const { bones: b, fit } = u;
+  if (!b || !b.Neck || !b.Head) return;
+  u.lean.updateWorldMatrix(true, true);
+  const dir = _t3.copy(fit.neck).lerp(_down, droop);
+  dir.x += turn * 0.55;
+  dir.normalize();
+  worldPos(b.Neck, _S);
+  aimBone(b.Neck, b.Head, _T.copy(_S).add(dirWorld(u, dir, _t2)));
 }
 
 // ---------- off the bike: crash falls and pedestrians ----------

@@ -1,9 +1,14 @@
 // Asphalt Brawl: motorbike combat racing across Nepal.
 // Real 3D (Three.js) with procedurally generated textures. All art is made in code.
 import * as THREE from './vendor/three.module.min.js';
-import { loadModels, modelsReady, makeBikeGLB, poseArms, poseFallen, attachRider, makePedestrian, ensureBike, tierKind, bikeLoaded } from './riders.js';
+import { loadModels, modelsReady, makeBikeGLB, poseArms, poseHead, poseFallen, attachRider, makePedestrian, ensureBike, tierKind, bikeLoaded } from './riders.js';
 import { Net, defaultServer, serverUrl, findLanServer, isNative } from './net.js';
 import { setPlateZone } from './plates.js';
+import { RHINO_GEOS, DEER_GEOS } from './rhino.js';
+import { POKHARA_SPR, POKHARA_BOARDS, POKHARA_GEO, makeAnnapurna, placePokharaLandmarks, pokharaPiece, makeLakeLife } from './pokhara.js';
+import { RING_SPR, RING_HIT, RING_BOARDS, RING_GEOM, ringStraights, ringCurves, ringSlopes, ringGrades, placeRingLandmarks, ringSigns, buildRingStreet, buildRingGrade, buildRingRivers, buildRingCity, makeRingLife, makeValleyRim, ringPiece } from './ringroad.js';
+import { TERAI_SPR, TERAI_BRIDGE, placeTeraiLandmarks, teraiPiece, makeRhinos, stepRhino, makeDeer, stepDeer } from './terai.js';
+import { ILAM_GEO, ILAM_FOOT, ILAM_SPR, placeIlamLandmarks, teaHedges, teaRowsDraw, teaBushDraw, ilamPiece, hillPieces } from './ilam.js';
 import { loadVehicles, vehiclesReady, makeVehicleGLB, pickModel } from './vehicles.js';
 
 // ---------- logic constants (game units) ----------
@@ -98,38 +103,39 @@ const TRACKS = [
     skill: 0.88, cars: 22, oncoming: 10, copAfter: 55, prize: [1000, 600, 400, 200],
     sky: ['#7f9db6', '#dfe7ec'], fog: '#cfdcd6', fogNear: 40, fogFar: 480, peaks: 0.8, sun: 0.85,
     ground: 'tea', grass: ['#5c9a48', '#4a8a3c'], road: 'asphalt', lane: '#eeeeee', rumble: ['#f0f0f0', '#c8322d'],
-    hills: 'tea', near: ['tea', 'tea', 'tea', 'rhodo', 'flags', 'house', 'pine', 'billboard'], far: ['tea', 'tea', 'pine', 'pine', 'house'],
-    density: 0.55, milestone: 'ILAM', boards: CHIYA_BOARDS,
+    hills: 'tea', near: ['shade', 'shade', 'dhupi', 'ilamhouse', 'rhodo', 'flags', 'billboard', 'dhupi'], far: ['dhupi', 'dhupi', 'shade', 'ilamhouse', 'dhupi'],
+    density: 0.5, milestone: 'ILAM', boards: CHIYA_BOARDS, ilam: true,
   },
   {
-    id: 'mahendra', name: 'Mahendra Highway', place: 'Chitwan, Terai',
-    blurb: 'Long flat straights through sal forest. Trucks, buses and faster rivals.',
+    id: 'mahendra', name: 'Chitwan Jungle Road', place: 'Chitwan, Terai',
+    blurb: 'Deep sal forest, a Tharu village, the Narayani bridge and Bharatpur. Rhinos and deer on the verges.',
     segs: 3800, seed: 21, curve: 2.5, hill: 10, straight: 0.45,
     skill: 0.97, cars: 40, oncoming: 18, copAfter: 35, prize: [1500, 900, 600, 300],
     sky: ['#4f93d6', '#f2e4b8'], fog: '#eadfbf', fogNear: 80, fogFar: 750, peaks: 0.7, sun: 1.1,
     ground: 'grass', grass: ['#7f9c3c', '#6d8c34'], road: 'asphalt', lane: '#f2f2f2', rumble: ['#f2f2f2', '#2a2a2a'],
-    hills: 'grass', near: ['sal', 'sal', 'banana', 'house', 'pole', 'billboard'], far: ['sal', 'sal', 'sal', 'banana'],
-    density: 0.5, milestone: 'BUTWAL', boards: CHIYA_BOARDS,
+    hills: 'grass', near: ['sal', 'sal', 'sal', 'banana', 'field', 'haystack', 'pole', 'billboard', 'dhaba'], far: ['sal', 'sal', 'field', 'banana', 'sal', 'sal'],
+    density: 0.5, milestone: 'BHARATPUR', boards: CHIYA_BOARDS, terai: true,
   },
   {
-    id: 'prithvi', name: 'Prithvi Highway', place: 'Trishuli river',
-    blurb: 'Tight river bends with the Trishuli on your left. Heavy traffic.',
-    segs: 3800, seed: 33, curve: 5.5, hill: 30, straight: 0.15, river: true,
-    skill: 1.04, cars: 44, oncoming: 22, copAfter: 25, prize: [2000, 1200, 800, 400],
-    sky: ['#4a88c8', '#cfe1ea'], fog: '#c9dbe0', fogNear: 60, fogFar: 600, peaks: 0.5, sun: 1.0,
-    ground: 'grass', grass: ['#5f8a40', '#527b36'], road: 'asphalt', lane: '#f0f0f0', rumble: ['#f0f0f0', '#c8322d'],
-    hills: 'grass', near: ['rock', 'banana', 'house', 'flags', 'sal', 'billboard'], far: ['cliff', 'sal', 'cliff'],
-    density: 0.5, milestone: 'MUGLING', boards: CHIYA_BOARDS,
+    // the id stays 'prithvi' so saved best times and unlocks carry over
+    id: 'prithvi', name: 'Pokhara Lakeside', place: 'Phewa Lake, Pokhara',
+    blurb: 'Damside to Khapaudi along Phewa Lake: Lakeside cafes, boats, Tal Barahi, the Peace Pagoda and paragliders under Machhapuchhre.',
+    segs: 3700, seed: 33, curve: 3.6, hill: 0, straight: 0.25, river: true, lake: true,
+    skill: 1.04, cars: 40, oncoming: 20, copAfter: 25, prize: [2000, 1200, 800, 400],
+    sky: ['#3c84d2', '#d3e6f2'], fog: '#c2d6e4', fogNear: 140, fogFar: 1100, peaks: 1.6, sun: 1.05,
+    ground: 'grass', grass: ['#5f9a44', '#4f8a3a'], road: 'asphalt', lane: '#f0f0f0', rumble: ['#f0f0f0', '#c8322d'],
+    hills: 'grass', near: ['banana', 'house', 'sal', 'billboard', 'pole', 'banana'], far: ['sal', 'house', 'sal', 'banana'],
+    density: 0.45, milestone: 'POKHARA', boards: POKHARA_BOARDS,
   },
   {
     id: 'ringroad', name: 'Kathmandu Ring Road', place: 'Kathmandu Valley',
-    blurb: 'Brick houses, temples and the worst traffic in the country. Police everywhere.',
-    segs: 3600, seed: 48, curve: 3.5, hill: 15, straight: 0.3,
+    blurb: 'Kalanki round to Kalanki: the eight-lane southern arc, then the old road past the airport, Chabahil, the bus park and Swayambhu. Heavy traffic, police everywhere.',
+    segs: 3600, seed: 48, curve: 2.6, hill: 0, straight: 0.4, ring: true,
     skill: 1.10, cars: 64, oncoming: 26, copAfter: 12, prize: [2600, 1500, 1000, 500],
-    sky: ['#6f9ccc', '#e6d9c4'], fog: '#ddd2c0', fogNear: 50, fogFar: 520, peaks: 0.9, sun: 1.0,
-    ground: 'pave', grass: ['#8d8470', '#7d7462'], road: 'asphalt', lane: '#e8cf4a', rumble: ['#dedede', '#3c3c3c'],
-    hills: 'grass', near: ['house', 'house', 'house', 'pagoda', 'pole', 'flags', 'billboard'], far: ['house', 'house', 'pagoda', 'house'],
-    density: 0.8, milestone: 'KTM', boards: CHIYA_BOARDS,
+    sky: ['#7fa6cc', '#e2ddd0'], fog: '#d8d3c7', fogNear: 120, fogFar: 900, carView: 420, peaks: 0.9, sun: 1.0,
+    ground: 'pave', grass: ['#8d8470', '#7d7462'], road: 'asphalt', lane: '#eeeeee', edge: '#e2b62a', rumble: ['#c9c6be', '#b9b6ae'],
+    hills: 'grass', near: [], far: [],
+    density: 0, milestone: 'KTM', boards: RING_BOARDS,
   },
   {
     id: 'mustang', name: 'Mustang Trail', place: 'Jomsom, Mustang',
@@ -268,7 +274,9 @@ function roadTexture(t) {
     }
     if (t.lane) {
       g.fillStyle = t.lane;
+      g.fillStyle = t.edge || t.lane;
       g.fillRect(rw + 6, 0, 7, h); g.fillRect(w - rw - 13, 0, 7, h);
+      g.fillStyle = t.lane;
       for (const u of [1 / 3, 2 / 3]) { const x = rw + (w - 2 * rw) * u; g.fillRect(x - 4, 0, 8, h * 0.3); }
     }
     // wear on paint and rumble
@@ -409,7 +417,7 @@ const G = {
   wheel: new THREE.CylinderGeometry(0.33, 0.33, 0.14, 14).rotateZ(Math.PI / 2),
   tyre: new THREE.TorusGeometry(0.27, 0.075, 8, 18).rotateY(Math.PI / 2),
 };
-const SHARED_GEOS = new Set(Object.values(G));
+const SHARED_GEOS = new Set([...Object.values(G), ...Object.values(ILAM_GEO), ...RHINO_GEOS(), ...DEER_GEOS(), ...Object.values(POKHARA_GEO)]);
 
 class Batch {
   constructor(geo, mat, shadow = true) { this.geo = geo; this.mat = mat; this.m = []; this.c = []; this.shadow = shadow; }
@@ -439,6 +447,8 @@ function M(b, ry, lx, ly, lz, sx, sy, sz, rx = 0, rz = 0, ry2 = 0) {
 // ---------- track ----------
 let segs = [], N = 0, L = 0, T = TRACKS[0], startD = 0, finishD = 0;
 let cx, cy, cz, hd, minY = 0, maxY = 0, groundY = 0;
+// the street beside the road: the same as the road, except where the Ring Road dips under Kalanki or climbs over Gwarko
+let cyS, ringGrade = null;
 let world = null, sky = null, mountains = null, water = null;
 const lastY = () => (segs.length ? segs[segs.length - 1].y2 : 0);
 function addSeg(curve, y) { const n = segs.length; segs.push({ i: n, curve, y1: lastY(), y2: y, sprites: [] }); }
@@ -450,7 +460,8 @@ function addRoad(enter, hold, leave, curve, dy) {
 }
 const segAt = d => segs[clamp(Math.floor(d / SEG), 0, N - 1)];
 function wrapDz(a, b) { let d = mod(a - b, L); if (d > L / 2) d -= L; return d; }
-const _tp = { x: 0, y: 0, z: 0, h: 0 };
+const _tp = { x: 0, y: 0, z: 0, h: 0 }, _cl = { x: 0, y: 0, z: 0, h: 0 };
+const RW_M = 1.12 * 7;   // the Ring Road's half width, metres
 // game coords (d along road, x across) -> world metres
 function trackPos(d, x, out = _tp) {
   const s = clamp(d / SEG, 0, N - 0.001), i = Math.floor(s), f = s - i;
@@ -458,6 +469,8 @@ function trackPos(d, x, out = _tp) {
   const px = lerp(cx[i], cx[i + 1], f), pz = lerp(cz[i], cz[i + 1], f);
   out.x = px + Math.cos(h) * x * MX; out.z = pz + Math.sin(h) * x * MX;
   out.y = lerp(cy[i], cy[i + 1], f); out.h = h;
+  // the Ring Road: left of the wall at Kalanki and Gwarko is the street (and the Gwarko service road)
+  if (ring && x < -1.16) out.y = lerp(cyS[i], cyS[i + 1], f);
   return out;
 }
 
@@ -470,28 +483,67 @@ function groundUnder(d, x) {
   const s = clamp(d / SEG, 0, N - 1.001), i = Math.floor(s);
   return lerp(groundAt(i, x), groundAt(i + 1, x), s - i);
 }
+// the far edge of what rides with the road: the other carriageway on the widened Ring Road
+const IN1W = ROAD_W + 2.6 + 11.2;
 function groundAt(i, off) {
-  const y = cy[clamp(i, 0, N)], w = Math.abs(off) * MX;
-  if (w <= ROAD_W) return y;
+  const ic = clamp(i, 0, N), w = Math.abs(off) * MX;
+  if (w <= (ring && off > 0 && ic < ring.divEnd ? IN1W : ROAD_W)) return cy[ic];
+  const y = cyS[ic];
+  if (dip && dip[ic] > 0) return lerp(groundNat(ic, y, w, off), riverBed, dip[ic]);
+  return groundNat(ic, y, w, off);
+}
+function groundNat(i, y, w, off) {
+  // Pokhara: a paved promenade at road level, then the stone wall down into Phewa Lake
+  if (T.lake && off < 0) return w <= ROAD_W + 7 ? y : lerp(y, lakeY - 1.2, Math.min(1, (w - ROAD_W - 7) / 4));
   if (T.river && off < 0) return y - 5 * Math.min(1, (w - ROAD_W) / 9);
-  if (w <= ROAD_W + 26) return y;
-  return y + (groundY - y) * Math.min(1, (w - ROAD_W - 26) / 64);
+  const fl = T.ring ? 60 : 26, sl = T.ring ? 70 : 64;
+  if (w <= ROAD_W + fl) return y;
+  return y + (groundY - y) * Math.min(1, (w - ROAD_W - fl) / sl);
+}
+// Height of the terrain surface actually drawn at world (x, z), near ring iHint.
+// On the inside of tight bends the embankment strips fold over each other, and
+// groundAt's straight-out model can sit metres above the real slope there.
+// This walks the strip triangles and returns the highest one under the point.
+let stripPts = [];
+function surfaceAt(x, z, iHint) {
+  let best = -Infinity;
+  const j0 = Math.max(0, iHint - 90), j1 = Math.min(N - 1, iHint + 90), reach = (ROAD_W + 100) ** 2;
+  for (const { p, K } of stripPts) {
+    for (let j = j0; j <= j1; j++) {
+      const dx = cx[j] - x, dz = cz[j] - z;
+      if (dx * dx + dz * dz > reach) continue;
+      for (let k = 0; k < K - 1; k++) {
+        const a = (j * K + k) * 3, b = a + 3, c = a + K * 3, d = c + 3;
+        for (const [u, v, w] of [[a, b, c], [b, d, c]]) {
+          const x1 = p[u], z1 = p[u + 2], x2 = p[v], z2 = p[v + 2], x3 = p[w], z3 = p[w + 2];
+          const den = (z2 - z3) * (x1 - x3) + (x3 - x2) * (z1 - z3);
+          if (Math.abs(den) < 1e-9) continue;
+          const l1 = ((z2 - z3) * (x - x3) + (x3 - x2) * (z - z3)) / den, l2 = ((z3 - z1) * (x - x3) + (x1 - x3) * (z - z3)) / den, l3 = 1 - l1 - l2;
+          if (l1 < -1e-4 || l2 < -1e-4 || l3 < -1e-4) continue;
+          const y = l1 * p[u + 1] + l2 * p[v + 1] + l3 * p[w + 1];
+          if (y > best) best = y;
+        }
+      }
+    }
+  }
+  return best === -Infinity ? groundY : Math.max(best, groundY);
 }
 // Footprint of each kind of roadside object in metres: [along the road, across].
 // The ground under a big object is not level, so a single height at its
 // centre leaves corners hanging over the slope.
-const FOOT = { tea: [7.5, 8.5], pine: [3, 3], sal: [6, 6], rhodo: [3, 3], banana: [2, 2], flags: [15, 1], chorten: [3.8, 3.8], pagoda: [9.5, 9.5], house: [8.9, 7.4], rock: [3, 3], cliff: [20, 16], mani: [11, 1.6] };
+const FOOT = { tea: [7.5, 8.5], pine: [3, 3], sal: [6, 6], rhodo: [3, 3], banana: [2, 2], flags: [15, 1], chorten: [3.8, 3.8], pagoda: [9.5, 9.5], house: [8.9, 7.4], rock: [3, 3], cliff: [20, 16], mani: [11, 1.6], billboard: [7, 1.2] };
 const BUILT = new Set(['house', 'pagoda', 'chorten']);   // these carry stone foundations
 // Height to stand a roadside object on. Natural things settle to the lowest
 // ground under them; buildings sit on the highest point and their foundations
 // fill in below.
+const _sb = { x: 0, y: 0, z: 0, h: 0 };
 function sceneryBase(i, s) {
   const fp = FOOT[s.type];
   if (!fp) return groundAt(i, s.off);
   const da = Math.max(1, Math.round(fp[0] / 2 / SEGM)), dw = fp[1] / 2 / MX;
   let lo = Infinity, hi = -Infinity;
   for (const a of [-da, 0, da]) for (const b of [-dw, 0, dw]) {
-    const g = groundAt(i + a, s.off + b);
+    const g = (T.ilam || T.terai) && Math.abs(s.off + b) * MX > ROAD_W + 25 ? (trackPos((i + a) * SEG, s.off + b, _sb), surfaceAt(_sb.x, _sb.z, i + a)) : groundAt(i + a, s.off + b);
     if (g < lo) lo = g;
     if (g > hi) hi = g;
   }
@@ -513,7 +565,23 @@ const SPR = {
   pole: { col: 0.04, min: 1.25, len: 28 }, rock: { col: 0.25, min: 1.4, len: 6 }, cliff: { col: 1.6, min: 3.4, len: 32 },
   mani: { col: 0.12, min: 1.35, len: 12 }, billboard: { col: 0, min: 1.8, len: 14 },
   chev: { col: 0.02 }, milestone: { col: 0.04 }, banner: { col: 0 },
+  ...ILAM_SPR,
+  ...TERAI_SPR,
+  ...POKHARA_SPR,
+  ...RING_SPR,
 };
+// Length along the road that a rider crashes into, for things longer than a segment or two
+const HIT_LEN = { ...RING_HIT, lhotel: 9.4, chautari: 5, bcity: 9.4, airport: 44, tharu: 8, house: 8.5, ilamhouse: 8, pagoda: 9.5, parkgate: 11, rhinochowk: 9, afence: 12, dhaba: 6, cliff: 20, mani: 11 };
+// Footprints that keep the Ilam tea rows clear of whatever stands beside the road.
+const HEDGE_FOOT = { ...FOOT, ...ILAM_FOOT, billboard: [9, 2], flags: [15, 2], milestone: [1, 1], chev: [1, 1] };
+let ilamBazaar = null, ilamHills = [];
+// Chitwan: the river under the Narayani bridge. dip[i] lowers the ground beside
+// the road towards the river bed (1 on the bridge, easing off at the banks).
+let terai = null, dip = null, riverBed = 0, waterY = 0, rhinos = [], deer = [], riverFlow = null, riverAt = null;
+// Pokhara: the lake surface, the terrain height under any world point, and what moves on and over the lake
+let lakeY = 0, terrainH = null, pokhara = null, lakeLife = null;
+// Kathmandu: where the junctions, bridges and landmarks of the Ring Road fall, and the planes over the airport
+let ring = null, ringLife = null;
 
 function buildTrack(t) {
   segs = [];
@@ -541,8 +609,33 @@ function buildTrack(t) {
   N = segs.length; L = N * SEG;
   startD = SEG * 14;
   finishD = (N - 120) * SEG;
+  // Kathmandu: the bends that matter, and the long climbs and falls of the lap
+  if (t.ring) {
+    for (const [a, b, c] of ringCurves(N)) for (let i = a; i <= b; i++) segs[i].curve = c * Math.sin(Math.PI * (i - a + 0.5) / (b - a + 1));
+    const sl = ringSlopes(N);
+    for (let i = 0; i < N; i++) { segs[i].y1 += sl[i] / MY; segs[i].y2 += sl[i + 1] / MY; }
+  }
+  // the Narayani bridge, and the Ring Road's bridges and airport fence, run dead
+  // straight and evenly graded, with a run-up at each end
+  const straights = t.ring ? ringStraights(N) : [];
+  if (t.terai) {
+    const bc = Math.floor(finishD / SEG) - TERAI_BRIDGE.back;
+    straights.push([bc - TERAI_BRIDGE.half - 30, bc + TERAI_BRIDGE.half + 30]);
+  }
+  for (const [a, b] of straights) {
+    const ya = segs[a].y1, yb = segs[b].y2, n = b - a + 1;
+    for (let i = a; i <= b; i++) {
+      segs[i].curve = 0;
+      segs[i].y1 = ya + (yb - ya) * (i - a) / n;
+      segs[i].y2 = ya + (yb - ya) * (i - a + 1) / n;
+    }
+  }
 
+  // and then the underpass and the flyover, which part the road from the street beside it
+  ringGrade = t.ring ? ringGrades(N).g : null;
+  if (ringGrade) for (let i = 0; i < N; i++) { segs[i].y1 += ringGrade[i] / MY; segs[i].y2 += ringGrade[i + 1] / MY; }
   cx = new Float32Array(N + 1); cy = new Float32Array(N + 1); cz = new Float32Array(N + 1); hd = new Float32Array(N + 1);
+  cyS = new Float32Array(N + 1);
   minY = Infinity; maxY = -Infinity;
   for (let i = 0; i <= N; i++) {
     if (i > 0) {
@@ -551,9 +644,14 @@ function buildTrack(t) {
       hd[i] = h + segs[i - 1].curve * KH;
     }
     cy[i] = (i < N ? segs[i].y1 : segs[N - 1].y2) * MY;
-    minY = Math.min(minY, cy[i]); maxY = Math.max(maxY, cy[i]);
+    cyS[i] = cy[i] - (ringGrade ? ringGrade[i] : 0);
+    minY = Math.min(minY, cyS[i]); maxY = Math.max(maxY, cyS[i]);
   }
-  groundY = minY - (t.river ? 9 : 4);
+  groundY = minY - (t.lake ? 0.6 : t.river ? 9 : 4);
+  // the valley floor stays under the bottom of the Kalanki cutting, or it covers the road there
+  if (t.ring) for (let i = 0; i <= N; i++) groundY = Math.min(groundY, cy[i] - 1.5);
+  // Phewa sits just below the Lakeside promenade: a few steps down to the boats
+  lakeY = t.lake ? minY - 1.3 : groundY - 0.9;
 
   for (const side of [-1, 1]) {
     if (t.river && side < 0) continue;
@@ -582,6 +680,28 @@ function buildTrack(t) {
   for (const i of [16, Math.floor(finishD / SEG)]) {
     segs[i].sprites = segs[i].sprites.filter(s => Math.abs(s.off) > 2);
     segs[i].sprites.push({ type: 'banner', off: 0 });
+  }
+  ilamBazaar = t.ilam ? placeIlamLandmarks(segs, N, Math.floor(finishD / SEG), R) : null;
+  terai = t.terai ? placeTeraiLandmarks(segs, N, Math.floor(finishD / SEG), R) : null;
+  pokhara = t.lake ? placePokharaLandmarks(segs, N, Math.floor(finishD / SEG), R) : null;
+  ring = t.ring ? placeRingLandmarks(segs, N, Math.floor(finishD / SEG), R, trackPos) : null;
+  // what a rider can hit off the road, per segment: buildings block their whole frontage
+  for (const sg of segs) sg.hit = [];
+  for (const sg of segs) for (const s of sg.sprites) {
+    if (!(SPR[s.type] && SPR[s.type].col > 0)) continue;
+    const h = Math.max(1, Math.round((HIT_LEN[s.type] || 0) / 2 / SEGM));
+    for (let j = Math.max(0, sg.i - h); j <= Math.min(N - 1, sg.i + h); j++) segs[j].hit.push(s);
+  }
+  dip = null;
+  const spans = terai ? [terai.bridge] : ring ? ring.bridges.map(b => [b.b0, b.b1]) : [];
+  if (spans.length) {
+    dip = new Float32Array(N + 1);
+    for (let i = 0; i <= N; i++) {
+      let v = 0;
+      for (const [b0, b1] of spans) v = Math.max(v, i >= b0 && i <= b1 ? 1 : clamp(1 - Math.min(Math.abs(i - b0), Math.abs(i - b1)) / 14, 0, 1) * 0.999);
+      dip[i] = v;
+    }
+    riverBed = groundY - 1.4; waterY = groundY + 0.3;
   }
   buildWorld(t);
 }
@@ -625,27 +745,36 @@ function buildWorld(t) {
   // side terrain strips: flat shoulder then embankment down to the valley floor
   const gtex = groundTexture(t.ground, t.grass);
   const gmat = lam('#ffffff', { map: gtex });
+  stripPts = [];
   for (const side of [-1, 1]) {
-    const river = t.river && side < 0;
-    const cols = river ? [[RW, 0], [RW + 9, -5]] : [[RW, 0], [RW + 26, 0], [RW + 90, null]];
+    const river = t.river && side < 0, shore = t.lake && side < 0;
+    const cols = shore ? [[RW, 0], [RW + 7, 0], [RW + 11, 'L']] : river ? [[RW, 0], [RW + 9, -5]] : t.ring ? [[RW, 0], [RW + 60, 0], [RW + 130, null]] : [[RW, 0], [RW + 26, 0], [RW + 90, null]];
     const p = [], u = [], ix = [], K = cols.length;
     for (let i = 0; i <= N; i++) {
       const h = hd[i], c = Math.cos(h), s = Math.sin(h);
-      for (const [w, dy] of cols) {
+      for (const [w0, dy] of cols) {
+        // the Ring Road: beside the cutting and the flyover the ground keeps to the street, outside the far carriageway
+        const w = t.ring && side > 0 && w0 === RW && i < ring.divEnd && Math.abs(ringGrade[i]) > 0.02 ? IN1W : w0;
         const x = cx[i] + c * w * side, z = cz[i] + s * w * side;
-        p.push(x, dy === null ? groundY : cy[i] + dy, z); u.push(x / 9, z / 9);
+        let gy = dy === null ? groundY : dy === 'L' ? lakeY - 1.2 : (t.ring ? cyS[i] : cy[i]) + dy;
+        // under the bridge the banks fall to the river bed; the road edge drops only on the bridge itself
+        if (dip && dip[i] > 0 && (w > RW || dip[i] >= 1)) gy = lerp(gy, riverBed, dip[i]);
+        p.push(x, gy, z);
+        if (t.ilam) u.push((w - RW - 2.6) / 2.7 + 0.5, i * SEGM / 9); else if (shore) u.push(x / 2.4, z / 2.4); else u.push(x / 9, z / 9);
       }
       if (i < N) for (let k = 0; k < K - 1; k++) {
         const a = i * K + k, b = a + K;
         if (side > 0) ix.push(a, a + 1, b, a + 1, b + 1, b); else ix.push(a, b, a + 1, a + 1, b, b + 1);
       }
     }
-    const m = new THREE.Mesh(ribbon(p, u, ix), river ? lam('#ffffff', { map: groundTexture('dirt', ['#8f7f68', '#7c6d58']) }) : gmat);
+    stripPts.push({ p, K });
+    const m = new THREE.Mesh(ribbon(p, u, ix), shore ? lam('#c9c2b4', { map: stoneTex() }) : river ? lam('#ffffff', { map: groundTexture('dirt', ['#8f7f68', '#7c6d58']) })
+      : t.ilam ? lam('#ffffff', { map: tex('tearows', () => canvasTex(128, 256, (g, w, h) => teaRowsDraw(g, w, h, R0))) }) : gmat);
     m.receiveShadow = true;
     world.add(m);
   }
   water = null;
-  if (t.river) {
+  if (t.river && !t.lake) {
     const p = [], u = [], ix = [];
     for (let i = 0; i <= N; i++) {
       const h = hd[i], c = Math.cos(h), s = Math.sin(h);
@@ -656,10 +785,49 @@ function buildWorld(t) {
     water.receiveShadow = true;
     world.add(water);
   }
+  // The Narayani: a broad river running across the flat Terai under the bridge,
+  // straight where it passes the road, then winding away into the haze, with
+  // wide pale gravel and sand banks either side of the water. The texture drifts
+  // downstream.
+  riverFlow = null; riverAt = null;
+  if (terai) {
+    const [b0, b1] = terai.bridge, mi = (b0 + b1) >> 1, h = hd[mi], c = Math.cos(h), s = Math.sin(h);
+    const fx = Math.sin(h), fz = -Math.cos(h);                    // along the road
+    const span = (b1 - b0) / 2 * SEGM;                            // half the bridge, metres
+    const ease = w => { const k = clamp((Math.abs(w) - 250) / 600, 0, 1); return k * k * (3 - 2 * k); };
+    const mid = w => ease(w) * (190 * Math.sin(w / 560 + 0.7) + 60 * Math.sin(w / 210));   // channel centre, along the road
+    const wet = w => (span - 50) * (1 + ease(w) * 0.12 * Math.sin(w / 330));               // half width of the water
+    const dry = w => wet(w) + 42 + 14 * Math.sin(w / 190 + 1);                            // half width out to the banks
+    riverAt = (x, z) => { const dx = x - cx[mi], dz = z - cz[mi], w = dx * c + dz * s, a = dx * fx + dz * fz; return { off: Math.abs(a - mid(w)), dry: dry(w) }; };
+    const band = (half, y, mat, uw) => {
+      const pts = [], uv = [], ix = [];
+      let k = 0;
+      for (let w = -2800; w <= 2800; w += 25, k++) {
+        const m = mid(w), hw = half(w);
+        for (const sd of [-1, 1]) {
+          const a = m + sd * hw;
+          pts.push(cx[mi] + fx * a + c * w, y, cz[mi] + fz * a + s * w);
+          uv.push(sd > 0 ? uw : 0, w / 40);
+        }
+        if (w > -2800) { const q = (k - 1) * 2; ix.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
+      }
+      const mesh = new THREE.Mesh(ribbon(pts, uv, ix), mat);
+      mesh.receiveShadow = true;
+      world.add(mesh);
+    };
+    const sandTex = groundTexture('dirt', ['#cdbf9c', '#b9ab88']).clone(); sandTex.needsUpdate = true; sandTex.repeat.set(1, 1);
+    band(dry, groundY + 0.1, lam('#ffffff', { map: sandTex, side: THREE.DoubleSide }), 30);
+    const wt = waterTex().clone(); wt.needsUpdate = true; wt.repeat.set(1, 1);
+    band(wet, waterY, new THREE.MeshPhongMaterial({ color: 0xa6c6bd, map: wt, shininess: 80, specular: 0x6688aa, side: THREE.DoubleSide }), 22);
+    riverFlow = wt;
+  }
   // valley floor
   let bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
   for (let i = 0; i <= N; i += 10) { bx0 = Math.min(bx0, cx[i]); bx1 = Math.max(bx1, cx[i]); bz0 = Math.min(bz0, cz[i]); bz1 = Math.max(bz1, cz[i]); }
   const gw = bx1 - bx0 + 4000, gd = bz1 - bz0 + 4000;
+  terrainH = null;
+  if (t.lake) buildLake(t, gtex, bx0, bx1, bz0, bz1);
+  else {
   const floorTex = (t.river ? waterTex() : gtex).clone();
   floorTex.needsUpdate = true; floorTex.repeat.set(gw / (t.river ? 14 : 9), gd / (t.river ? 14 : 9));
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(gw, gd), t.river
@@ -668,28 +836,127 @@ function buildWorld(t) {
   floor.rotation.x = -Math.PI / 2; floor.position.set((bx0 + bx1) / 2, groundY - 0.05, (bz0 + bz1) / 2);
   floor.receiveShadow = true;
   world.add(floor);
+  }
 
+  if (ring) {
+    const api = { trackPos, SEG, lam, canvasTex, N, groundUnder, groundY, waterY, waterTex, lite: isTouch, streetY: i => cyS[clamp(i, 0, N)] };
+    world.add(buildRingStreet(ring, api));
+    world.add(buildRingGrade(ring, api));
+    const rv = buildRingRivers(ring, api);
+    world.add(rv.g);
+    riverFlow = rv.g.children.length ? rv.g.children[1].material.map : null;
+    world.add(buildRingCity(ring, api, rng(t.seed * 5 + 3), rv.riverOff));
+  }
   // rolling hills between the bends
   const R = rng(t.seed * 3 + 11);
   const hillMat = lam('#ffffff', { map: groundTexture(t.hills, t.grass) });
-  const hillGeo = new THREE.SphereGeometry(1, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+  const hillGeo = new THREE.SphereGeometry(1, 36, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+  ilamHills = [];
   for (let i = 40; i < N; i += 70) {
     for (const side of [-1, 1]) {
       if (t.river && side < 0) continue;
-      const rad = 60 + R() * 140, dist = RW + 110 + rad * 0.8 + R() * 200;
+      if (t.terai && side < 0) continue;              // the Terai is flat; the Siwalik hills rise only on the right, well back
+      if (t.lake && R() < 0.5) continue;              // the Pokhara valley floor is broad and flat; the terrain grid carries the ridges
+      if (t.ring) continue;                           // Kathmandu: the valley floor is all city; the rim hills are part of the skyline
+      const rad = 60 + R() * 140, dist = RW + 110 + rad * 0.8 + R() * 200 + (t.terai ? 450 : t.lake ? 220 : 0);
       const h = hd[i], hx = cx[i] + Math.cos(h) * dist * side, hz = cz[i] + Math.sin(h) * dist * side;
       let ok = true;
       for (let j = 0; j <= N; j += 15) { const dx = cx[j] - hx, dz = cz[j] - hz; if (dx * dx + dz * dz < (rad + 40) * (rad + 40)) { ok = false; break; } }
+      if (ok && riverAt) { const q = riverAt(hx, hz); if (q.off < q.dry + rad * 1.1 + 60) ok = false; }   // the Terai is flat along the river
       if (!ok) continue;
       const m = new THREE.Mesh(hillGeo, hillMat);
       m.position.set(hx, groundY - 0.5, hz);
       m.scale.set(rad, rad * (0.25 + R() * 0.35) + Math.max(0, maxY - groundY) * 0.3, rad * (0.8 + R() * 0.5));
+      if (t.ilam) ilamHills.push({ i, x: hx, z: hz, y: groundY - 0.5, sx: m.scale.x, sy: m.scale.y, sz: m.scale.z });
       m.receiveShadow = true;
       world.add(m);
     }
   }
   buildScenery();
   buildSky(t);
+}
+
+// Pokhara: one terrain grid for everything beyond the roadside strips. Left of
+// the road lies Phewa Lake out to the far shore, where the forested Raniban
+// ridge rises steeply; right of it the flat valley floor climbs toward
+// Sarangkot further back. A single water plane covers the lake.
+function buildLake(t, gtex, bx0, bx1, bz0, bz1) {
+  const PAD = 1900, SP = 30;
+  const x0 = bx0 - PAD, z0 = bz0 - PAD;
+  const nx = Math.ceil((bx1 - bx0 + PAD * 2) / SP), nz = Math.ceil((bz1 - bz0 + PAD * 2) / SP);
+  // nearest road point: a coarse pass every 40 segments, then a fine one around the best
+  const nearest = (x, z) => {
+    let bj = 0, bd = Infinity;
+    for (let j = 0; j <= N; j += 40) { const dx = x - cx[j], dz = z - cz[j], d = dx * dx + dz * dz; if (d < bd) { bd = d; bj = j; } }
+    const c0 = Math.max(0, bj - 60), c1 = Math.min(N, bj + 60);
+    for (let j = c0; j <= c1; j += 2) { const dx = x - cx[j], dz = z - cz[j], d = dx * dx + dz * dz; if (d < bd) { bd = d; bj = j; } }
+    return [bj, Math.sqrt(bd)];
+  };
+  const shoreAt = a => 310 + 110 * Math.sin(a / 640 + 1.3) + 40 * Math.sin(a / 230);
+  const sstep = k => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); };
+  // height and kind of ground: 0 lake bed, 1 valley floor, 2 forested slope
+  const _k = { kind: 0, e: 0 };
+  const H = (x, z, out = _k) => {
+    const [j, d] = nearest(x, z), h = hd[j];
+    const side = (x - cx[j]) * Math.cos(h) + (z - cz[j]) * Math.sin(h);
+    const n = Math.sin(x / 97 + z / 131) * Math.sin(x / 61 - z / 83);
+    if (side >= 0) {
+      out.kind = 1; out.e = Math.max(0, d - 520);
+      if (d < 50) return lakeY - 3;
+      return lerp(lakeY - 3, groundY, sstep((d - 50) / 35)) + Math.min(240, out.e * (0.3 + 0.1 * n));
+    }
+    const e = d - shoreAt(j * SEGM);
+    out.e = e;
+    if (e < 0) { out.kind = 0; return lakeY - 3 - Math.min(8, d / 25); }
+    out.kind = 2;
+    return lakeY + 0.6 + 85 * sstep(e / 300) + n * Math.min(18, e * 0.1);
+  };
+  terrainH = (x, z) => H(x, z, { kind: 0, e: 0 });
+  const pos = new Float32Array((nx + 1) * (nz + 1) * 3), uv = new Float32Array((nx + 1) * (nz + 1) * 2), colr = new Float32Array((nx + 1) * (nz + 1) * 3);
+  const sand = new THREE.Color('#e8dcb8'), forest = new THREE.Color('#5d7d52'), field = new THREE.Color('#ffffff'), c = new THREE.Color();
+  for (let iz = 0, v = 0; iz <= nz; iz++) for (let ix = 0; ix <= nx; ix++, v++) {
+    const x = x0 + ix * SP, z = z0 + iz * SP, y = H(x, z);
+    pos[v * 3] = x; pos[v * 3 + 1] = y; pos[v * 3 + 2] = z;
+    uv[v * 2] = x / 9; uv[v * 2 + 1] = z / 9;
+    if (_k.kind === 2) c.copy(_k.e < 14 ? sand : forest).multiplyScalar(0.9 + 0.2 * Math.sin(x / 37 + z / 53));
+    else if (_k.kind === 1) c.copy(field).lerp(forest, sstep(_k.e / 160));
+    else c.set('#8a9a78');
+    colr[v * 3] = c.r; colr[v * 3 + 1] = c.g; colr[v * 3 + 2] = c.b;
+  }
+  const idx = [];
+  for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) {
+    const a = iz * (nx + 1) + ix, b = a + 1, d = a + nx + 1, e = d + 1;
+    idx.push(a, d, b, b, d, e);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.BufferAttribute(colr, 3));
+  g.setIndex(idx); g.computeVertexNormals();
+  const land = new THREE.Mesh(g, lam('#ffffff', { map: gtex, vertexColors: true }));
+  land.receiveShadow = true;
+  world.add(land);
+  // Phewa Lake
+  const wt = waterTex().clone(); wt.needsUpdate = true; wt.repeat.set(nx * SP / 16, nz * SP / 16);
+  water = new THREE.Mesh(new THREE.PlaneGeometry(nx * SP, nz * SP), new THREE.MeshPhongMaterial({ color: 0xb4d4d2, map: wt, shininess: 90, specular: 0x7799aa }));
+  water.rotation.x = -Math.PI / 2; water.position.set(x0 + nx * SP / 2, lakeY, z0 + nz * SP / 2);
+  water.receiveShadow = true;
+  world.add(water);
+  // forest on the far shore and on the slopes toward Sarangkot: big crowns that read from across the lake
+  const R = rng(t.seed * 7 + 1), trees = [];
+  for (let k = 0; k < 9000 && trees.length < 1100; k++) {
+    const x = x0 + R() * nx * SP, z = z0 + R() * nz * SP, y = H(x, z);
+    if (_k.kind === 2 ? _k.e < 18 || _k.e > 700 : _k.kind !== 1 || _k.e < 30 || _k.e > 650) continue;
+    trees.push([x, y, z, 9 + R() * 7, R()]);
+  }
+  const im = new THREE.InstancedMesh(G.sph, lam('#ffffff', { flatShading: true }), trees.length);
+  const m4 = new THREE.Matrix4(), tc = ['#2f5a2a', '#36652f', '#2a4f27', '#3f6e34'];
+  trees.forEach(([x, y, z, s, r], i) => {
+    m4.compose(_v.set(x, y + s * 0.35, z), _q.identity(), _s.set(s, s * (0.8 + r * 0.5), s));
+    im.setMatrixAt(i, m4); im.setColorAt(i, new THREE.Color(tc[(r * 4) | 0]));
+  });
+  im.computeBoundingSphere();
+  world.add(im);
 }
 
 function buildScenery() {
@@ -706,6 +973,12 @@ function buildScenery() {
   const col = c => new THREE.Color(c);
   const mats = new Map();
   const texMat = (key, mk) => { if (!mats.has(key)) mats.set(key, lam('#ffffff', { map: mk() })); return mats.get(key); };
+  const IA = (T.ilam || T.terai || T.lake || T.ring) && {
+    lam, groundY, riverBed, waterY, lakeY, terrainH, chunkOf: d => Math.floor(d / SEG / CHUNK), SEG, trackPos, rhinoMat: lam('#ffffff', { vertexColors: true }),
+    b, M, G, col, tint, stone, texMat, textTex, canvasTex, groundUnder, MX, MZ, ROAD_W, surfaceAt, setChunk: c => { ci = c; },
+    waterMat: new THREE.MeshPhongMaterial({ color: 0x9fc4b8, map: waterTex(), shininess: 90, specular: 0x88aabb }),
+    letterMat: lam('#ffb020', { emissive: '#8a4a00' }), signs: T.ring ? [] : null,
+  };
 
   for (const seg of segs) {
     ci = Math.floor(seg.i / CHUNK);
@@ -815,10 +1088,43 @@ function buildScenery() {
           for (const x of [-8.6, 8.6]) b('apole', G.cyl, lam('#444444')).add(M(P, ry, x, 0, 0, 0.35, 6.4, 0.35));
           b('banner', G.plane, lam('#ffffff', { map: checkerTex(), side: THREE.DoubleSide }), false).add(M(P, ry, 0, 5.6, 0, 17.4, 2.1, 1));
           break;
+        default:
+          if (IA && !(T.terai && teraiPiece(s, seg.i * SEG, P, ry, IA)) && !(T.lake && pokharaPiece(s, seg.i * SEG, P, ry, IA)) && !(T.ring && ringPiece(s, seg.i * SEG, P, ry, IA))) ilamPiece(s, seg.i * SEG, P, ry, IA);
       }
     }
   }
+  rhinos = []; deer = [];
+  if (terai) {
+    rhinos = makeRhinos(terai.herds, rng(T.seed + 5));
+    for (const rh of rhinos) world.add(rh.g);
+    deer = makeDeer(terai.deer, rng(T.seed + 6));
+    for (const dr of deer) world.add(dr.g);
+  }
+  if (lakeLife) { world.remove(lakeLife.g); lakeLife = null; }
+  if (pokhara) { lakeLife = makeLakeLife(pokhara, IA, rng(T.seed + 7)); world.add(lakeLife.g); }
+  ringLife = null;
+  if (ring) { ringLife = makeRingLife(ring, IA); world.add(ringLife.g); }
+  if (IA && T.ilam) {
+    hillPieces(ilamHills, IA, i => Math.floor(i / CHUNK));
+    // keep the tea rows out from under buildings, trees and signs, and out of the bazaar
+    const occ = new Map();
+    for (const seg of segs) for (const s of seg.sprites) {
+      const fp = HEDGE_FOOT[s.type], side = Math.sign(s.off);
+      if (!fp || !side) continue;
+      const da = Math.ceil(fp[0] / 2 / SEGM) + 1, wc = Math.abs(s.off) * MX, hw = fp[1] / 2 + 1;
+      for (let i = seg.i - da; i <= seg.i + da; i++) {
+        if (!occ.has(i)) occ.set(i, []);
+        occ.get(i).push([side, wc - hw, wc + hw]);
+      }
+    }
+    const blocked = (i, side, w) => (ilamBazaar && i >= ilamBazaar[0] - 12 && i <= ilamBazaar[1]) || (occ.get(i) || []).some(o => o[0] === side && w > o[1] - 0.8 && w < o[2] + 0.8);
+    teaHedges({
+      N, cx, cz, hd, groundAt, MX, RW: ROAD_W, blocked, CHUNK, mat: lam('#ffffff', { vertexColors: true, map: tex('teabush', () => canvasTex(128, 128, (g, w, h) => teaBushDraw(g, w, h, R0))) }),
+      add: (m, c) => { world.add(m); (chunks[c] || (chunks[c] = [])).push(m); },
+    });
+  }
   for (const k in B) { const bt = B[k]; bt.build(world, chunks[bt.ci] || (chunks[bt.ci] = [])); }
+  if (IA && T.ring) world.add(ringSigns(IA));
 }
 
 function buildSky(t) {
@@ -838,9 +1144,15 @@ function buildSky(t) {
   const R = rng(t.seed * 13 + 3), haze = new THREE.Color(t.sky[1]);
   const rockC = new THREE.Color(t.id === 'mustang' ? '#8c7a6a' : '#6e7884'), snow = new THREE.Color('#f5f8fc');
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, fog: false });
-  for (let i = 0; i < 46; i++) {
-    const a = (i / 46) * Math.PI * 2 + R() * 0.1, dist = 1900 + R() * 900;
-    const hgt = (180 + R() * 520) * t.peaks, rad = hgt * (0.9 + R() * 0.7);
+  if (t.lake) mountains.add(makeAnnapurna(haze));
+  if (t.ring) mountains.add(makeValleyRim(haze));
+  for (let i = 0; i < (t.ring ? 0 : t.lake ? 20 : 46); i++) {
+    let a = (i / 46) * Math.PI * 2 + R() * 0.1, dist = 1900 + R() * 900;
+    // Chitwan: flat plains to the left, the Mahabharat range far off to the right only
+    if (t.terai) { a = -Math.PI * 0.42 + (i / 46) * Math.PI * 0.84 + R() * 0.05; dist += 900; }
+    // Pokhara: the Annapurna range is its own mesh to the north; low green hills close the ring to the south
+    if (t.lake) a = 0.35 + (i / 20) * (Math.PI - 0.7) + R() * 0.05;
+    const hgt = (180 + R() * 520) * (t.lake ? 0.4 : t.peaks), rad = hgt * (0.9 + R() * 0.7) * (t.lake ? 2 : 1);
     const geo = new THREE.ConeGeometry(rad, hgt, 7, 5).toNonIndexed();
     const pp = geo.attributes.position, cols = [];
     const jit = new Map();
@@ -850,8 +1162,8 @@ function buildSky(t) {
       const [js, jy, jr] = jit.get(key);
       const y = pp.getY(k) + hgt / 2;
       if (y < hgt * 0.98) { pp.setX(k, pp.getX(k) * js); pp.setZ(k, pp.getZ(k) * js); pp.setY(k, pp.getY(k) + jy); }
-      const sn = y > hgt * (0.55 + jr * 0.12) && hgt > 220;
-      const c = (sn ? snow.clone() : rockC.clone().multiplyScalar(0.8 + jr * 0.4)).lerp(haze, 0.35 + (dist - 1900) / 3000);
+      const sn = !t.lake && y > hgt * (0.55 + jr * 0.12) && hgt > 220;
+      const c = (sn ? snow.clone() : (t.lake ? new THREE.Color('#4e6e56') : rockC.clone()).multiplyScalar(0.8 + jr * 0.4)).lerp(haze, 0.35 + (dist - 1900) / 3000);
       cols.push(c.r, c.g, c.b);
     }
     geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
@@ -1122,6 +1434,10 @@ function updateTraffic(dt) {
     c.speed = (c.on ? -1 : 1) * v;
     if (c.x !== c.tx) { const step = 0.35 * dt; c.x = Math.abs(c.tx - c.x) <= step ? c.tx : c.x + Math.sign(c.tx - c.x) * step; }
     c.d = mod(c.d + c.speed * dt, L);
+    if (ring && c.on) {
+      const k = clamp((ring.divEnd * SEG - c.d) / (SEG * 30), 0, 1), lane = [1.86, 2.3, 2.74][c.seed % 3];
+      c.x = c.tx = 0.66 + (lane - 0.66) * k * k * (3 - 2 * k);
+    }
   }
 }
 // Zebra crossings with people walking across. Traffic stops for them, rivals
@@ -1234,6 +1550,15 @@ function cutCamera() {
     trackPos(p.d + SEG * 4, p.x, _b);
     camera.position.set(_a.x + Math.sin(a) * r, _a.y + 1.6, _a.z - Math.cos(a) * r);
     camera.lookAt(_a.x, _a.y + 1.0, _a.z);
+  } else if (kind === 'close' || kind === 'lose') {
+    // in front of the rider, a little to the side, easing in towards the helmet;
+    // lower and closer when they are fed up
+    trackPos(p.d, p.x, _a);
+    const lose = kind === 'lose', k = Math.min(1, t / 3);
+    const a = -_a.h + Math.PI + (lose ? 0.45 : 0.7) - k * 0.25, r = (lose ? 4.2 : 5.0) - k * (lose ? 1.6 : 1.0);
+    camera.position.set(_a.x + Math.sin(a) * r, _a.y + (lose ? 1.3 : 1.5), _a.z + Math.cos(a) * r);
+    // aim above the bike so the helmet sits mid-frame, clear of the title text
+    camera.lookAt(_a.x, _a.y + 1.5, _a.z);
   } else if (kind === 'busted') {
     trackPos(p.d + SEG * 0.3, p.x + 0.15, _a);
     const a = 0.9 + t * 0.45, r = 6.5;
@@ -1247,6 +1572,8 @@ function cutCamera() {
     camera.lookAt(_a.x, _a.y + 0.2, _a.z);
   }
 }
+const _rh = { x: 0, y: 0, z: 0, h: 0 };
+const rhinoAt = (d, off) => { trackPos(d, off, _rh); _rh.y = groundUnder(d, off); return _rh; };
 function syncPeds() {
   for (const q of peds) {
     const m = q.mesh;
@@ -1543,18 +1870,27 @@ function updatePlayer(dt) {
   if (input.brake) p.speed -= p.max * 1.2 * dt;
   else if (gas) p.speed += p.acc * (1 - 0.6 * pct) * dt;
   else p.speed -= p.max * 0.3 * dt;
-  if (Math.abs(p.x) > 1.06) {
+  // the Gwarko service road is road too
+  const svX = ring ? ring.svc[seg.i] / 7 : 0;
+  if (p.x > 1.06 || p.x < -1.06 - svX) {
     if (p.speed > p.max * 0.3) p.speed -= p.max * 1.0 * dt;
     shake = Math.max(shake, 0.25 * pct);
-    for (let k = -1; k <= 1; k++) {
-      const sg = segs[clamp(seg.i + k, 0, N - 1)];
-      for (const s of sg.sprites) {
-        const c = SPR[s.type].col;
-        if (c > 0 && Math.abs(p.x - s.off) < c + 0.05) { crash(20); return; }
-      }
-    }
+    for (const s of seg.hit) if (Math.abs(p.x - s.off) < SPR[s.type].col + 0.05) { crash(20); return; }
   }
   p.x = clamp(p.x, T.river ? -2.1 : -3, 3);                    // stop at the river bank
+  if (dip && dip[seg.i] > 0.2) p.x = clamp(p.x, -1.04, 1.04);   // bridge parapets
+  if (ring) p.x = clamp(p.x, -1.55 - svX, seg.i < ring.divEnd ? 1.1 : 1.55);   // the shop fronts, and the median kerb on the widened road
+  // where the Gwarko service road narrows back into the main road, it carries the rider in with it
+  if (svX > 0 && p.x < -1.1) p.x = Math.max(p.x, -(RW_M + ring.svc[seg.i] - 0.6) / 7);
+  if (ring && Math.abs(ring.grade[seg.i]) > 0.3) {
+    // the walls of the cutting and the flyover parapets; at Gwarko, whichever side of the wall you took
+    if (svX > 0 && p.x < -1.1) p.x = clamp(p.x, -(RW_M + ring.svc[seg.i] - 0.6) / 7, -1.3);
+    else p.x = clamp(p.x, -1.02, seg.i < ring.divEnd ? 1.1 : 1.02);
+  }
+  for (const rh of rhinos) {
+    const dz = (rh.home * SEG + rh.pos / MZ - p.d) * MZ;
+    if (Math.abs(dz) < 2.2 && Math.abs(p.x - rh.side * rh.lane) < 0.3) { crash(25); return; }
+  }
   p.speed = clamp(p.speed, 0, p.max);
   p.d += p.speed * dt;
   p.lean = lerp(p.lean, p.steer * 0.32 + seg.curve * pct * 0.05, Math.min(1, dt * 6));
@@ -1653,9 +1989,10 @@ function updateCop(dt) {
 // ---------- end-of-race scenes: BUSTED and WRECKED ----------
 // A few seconds of drama before the results: the police make you stand with
 // your hands up while the camera circles, or the camera rises over your body.
-const cut = { kind: null, t: 0 };
-const CUT_LEN = { busted: 3.8, wasted: 3.6, win: 4.4 };
+const cut = { kind: null, t: 0, place: 0 };
+const CUT_LEN = { busted: 3.8, wasted: 3.6, win: 4.4, close: 3.8, lose: 4.4 };
 const confetti = [];
+const steam = [];   // angry puffs over the head of a rider who finished well back
 function startCut(kind) {
   if (state !== 'race') return;
   cut.kind = kind; cut.t = 0; state = 'cut';
@@ -1668,12 +2005,25 @@ function startCut(kind) {
     confetti.length = 0;
     const cols = ['#ffc83d', '#ff6a1a', '#55d17a', '#3b82ff', '#ff3b8a', '#f6efe6'];
     for (let i = 0; i < 160; i++) confetti.push({ x: Math.random(), y: -Math.random() * 0.6, vx: (Math.random() - 0.5) * 0.15, vy: 0.18 + Math.random() * 0.25, r: Math.random() * 6, vr: (Math.random() - 0.5) * 8, c: cols[i % cols.length], w: 6 + Math.random() * 6 });
+  } else if (kind === 'close') {
+    // a short, upbeat two-note tag: good ride, not quite
+    [659, 784].forEach((f, i) => setTimeout(() => Snd.tone(f, 0.22, 0.1, 'square'), i * 170));
+  } else if (kind === 'lose') {
+    // sad trombone, sliding down
+    [392, 370, 349, 311].forEach((f, i) => setTimeout(() => Snd.tone(f, i === 3 ? 0.9 : 0.32, 0.12, 'triangle'), i * 330));
+    steam.length = 0;
   } else { Snd.crash(); Snd.tone(55, 1.6, 0.25, 'sawtooth'); }
 }
 function updateCut(dt) {
   cut.t += dt;
   const p = player;
-  p.speed = Math.max(0, p.speed - BASE_MAX * (cut.kind === 'win' ? 0.35 : 2) * dt);
+  p.speed = Math.max(0, p.speed - BASE_MAX * ({ win: 0.35, close: 0.7, lose: 1.0 }[cut.kind] || 2) * dt);
+  if (cut.kind === 'lose') {
+    // steam puffs rise from the helmet once the rider has stopped to sulk
+    if (cut.t > 0.9 && cut.t < 3.9 && Math.random() < dt * 9) steam.push({ t: 0, side: Math.random() < 0.5 ? -1 : 1, dx: Math.random() * 0.6 + 0.2, s: 0.6 + Math.random() * 0.6 });
+    for (const q of steam) q.t += dt;
+    while (steam.length && steam[0].t > 1.1) steam.shift();
+  }
   p.d += p.speed * dt;
   if (cut.kind === 'win') for (const c of confetti) { c.x += c.vx * dt; c.y += c.vy * dt; c.r += c.vr * dt; }
   if (cut.kind === 'busted') {
@@ -1688,10 +2038,63 @@ function updateCut(dt) {
   const g = document.getElementById('game');
   if (cut.kind === 'wasted') g.style.filter = `grayscale(${Math.min(1, cut.t / 1.6).toFixed(2)})`;
   if (cut.t >= CUT_LEN[cut.kind]) {
-    const kind = cut.kind === 'busted' ? 'busted' : cut.kind === 'win' ? 'finished' : 'wrecked';
+    const kind = cut.kind === 'busted' ? 'busted' : cut.kind === 'wasted' ? 'wrecked' : 'finished';
     cut.kind = null; state = 'race';
     endRace(kind);
   }
+}
+// The rider's actions after finishing out of first place.
+// close (2nd, 3rd): a couple of nods and a wave to the crowd.
+// lose (4th and back): head drops, three fists on the tank, then a slow head shake.
+const _to = new THREE.Vector3(), _up = new THREE.Vector3(0.3, 1, 0.2);
+let thumps = 0;
+function finishActions(u) {
+  const t = cut.t;
+  u.headPosed = true;
+  if (cut.kind === 'close') {
+    const wave = clamp((t - 0.5) / 0.4, 0, 1) * (1 - clamp((t - 3.2) / 0.4, 0, 1));
+    _to.set(0.5 + Math.sin(t * 11) * 0.16, 1.42, 0.12);   // hand up beside the helmet, waving
+    poseArms(u, -1, wave, _to, _up);
+    const nod = t > 0.3 && t < 1.9 ? 0.18 + Math.sin((t - 0.3) * 8) * 0.18 : 0.08;
+    poseHead(u, nod, 0.15 * wave);
+    return;
+  }
+  // lose
+  if (t < 0.1) thumps = 0;
+  const droop = clamp(t / 0.9, 0, 1) * 0.9;
+  if (t > 0.9 && t < 2.7) {
+    const f = ((t - 0.9) / 0.6) % 1;
+    const up = f < 0.6 ? f / 0.6 : 1 - (f - 0.6) / 0.15;   // raise slowly, slam down fast
+    _to.set(0.24 - 0.14 * (1 - clamp(up, 0, 1)), 0.92 + 0.46 * clamp(up, 0, 1), 0.16);
+    poseArms(u, 1, 1, _to, _up);
+    const n = Math.floor((t - 0.9) / 0.6 + 0.25);
+    if (n > thumps && n <= 3) { thumps = n; Snd.tone(70, 0.12, 0.3, 'square'); shake = Math.max(shake, 0.15); }
+    poseHead(u, droop, 0);
+  } else {
+    poseArms(u, 0, 0);
+    const shakeK = clamp((t - 2.7) / 0.3, 0, 1) * (1 - clamp((t - 4.0) / 0.4, 0, 1));
+    poseHead(u, t < 2.7 ? droop : 0.55, Math.sin((t - 2.7) * 9) * 0.7 * shakeK);
+  }
+}
+// Angry steam over the helmet, drawn on the HUD at the head's screen position.
+const _hp = new THREE.Vector3();
+function drawSteam(k2) {
+  const u = player.mesh && player.mesh.userData, head = u && u.bones && u.bones.Head;
+  if (!head || !steam.length) return;
+  head.getWorldPosition(_hp);
+  _hp.y += 0.08;
+  _hp.project(camera);
+  if (_hp.z > 1) return;
+  const x = (_hp.x * 0.5 + 0.5) * W, y = (-_hp.y * 0.5 + 0.5) * H;
+  hctx.lineWidth = 3 * k2; hctx.strokeStyle = '#6f6a63'; hctx.fillStyle = '#f7f4ef';
+  for (const q of steam) {
+    const f = q.t / 1.1, r = (14 + 30 * f) * q.s * k2;
+    hctx.globalAlpha = 0.95 * (1 - f * f);
+    hctx.beginPath();
+    hctx.arc(x + q.side * (40 + 60 * f * q.dx) * k2, y - 80 * f * k2, r, 0, Math.PI * 2);
+    hctx.fill(); hctx.stroke();
+  }
+  hctx.globalAlpha = 1;
 }
 // Pose the player and the officer during the arrest. Returns true if it did.
 function cutPose(e, u) {
@@ -1742,8 +2145,10 @@ function update(dt) {
   if (state !== 'race') return;
   Snd.engine(player.speed / player.max, player.crash <= 0);
   if (player.d >= finishD) {
-    const first = standings().findIndex(r => r.me) === 0;
-    if (first && !mp.active) startCut('win'); else endRace('finished');
+    const place = standings().findIndex(r => r.me) + 1;
+    cut.place = place;
+    if (mp.active) endRace('finished');
+    else startCut(place === 1 ? 'win' : place <= 3 ? 'close' : 'lose');   // 2nd/3rd: a nod and a wave; further back: frustration
   }
 }
 
@@ -1896,6 +2301,11 @@ function poseBike(e, isPlayer, dt = STEP) {
     const w = 0.42 * Math.min(1, cut.t / 0.7) * (1 - Math.max(0, cut.t - 3.4));
     u.lean.rotation.set(w, 0, 0); u.lean.position.set(0, 0.55 * Math.sin(w), 0.55 * (1 - Math.cos(w)));
   }
+  else if (isPlayer && (cut.kind === 'close' || cut.kind === 'lose')) {
+    // rolled to a stop with a foot down: the bike rests a little to the left
+    const k = clamp((cut.t - 0.4) / 0.6, 0, 1);
+    u.lean.rotation.set(0, 0, 0.09 * k); u.lean.position.set(0, 0, 0);
+  }
   else { u.lean.rotation.set(hk >= 0 ? Math.sin(hk * Math.PI * 2) * 0.14 : 0, 0, -(e.lean || 0) + (e.wob > 0 ? Math.sin(e.wob * 50) * 0.08 : 0)); u.lean.position.set(0, 0, 0); }
   const spin = (e.d * MZ) / 0.3;
   if (u.glb) {
@@ -1903,7 +2313,9 @@ function poseBike(e, isPlayer, dt = STEP) {
     const swinging = !down && e.swing > 0;
     const k = swinging ? Math.sin(clamp(1 - e.swing / 0.36, 0, 1) * Math.PI) : 0;
     if (isPlayer && cut.kind === 'win') poseArms(u, 1, Math.min(1, cut.t / 0.5));   // fist in the air
+    else if (isPlayer && (cut.kind === 'close' || cut.kind === 'lose')) finishActions(u);
     else poseArms(u, swinging ? e.side : 0, k);
+    if (u.headPosed && !(isPlayer && (cut.kind === 'close' || cut.kind === 'lose'))) { poseHead(u, 0, 0); u.headPosed = false; }
     const w = e.weapon || 'fists';
     for (const kind in u.weapons) for (const sd of ['L', 'R']) u.weapons[kind][sd].visible = swinging && k > 0.05 && kind === w && (sd === 'L' ? -1 : 1) === e.side;
     if (u.tail) u.tail.emissive.set(isPlayer && input.brake ? '#ff2010' : '#3a0000');
@@ -1936,7 +2348,7 @@ function sync3D(dt) {
   const p = player;
   for (const c of cars) {
     const dz = wrapDz(c.d, p.d);
-    c.mesh.visible = dz > -SEG * 60 && dz < Math.min(SEG * 650, (T.fogFar + 40) / MZ);   // hidden in the fog beyond that
+    c.mesh.visible = dz > -SEG * 60 && dz < Math.min(SEG * 650, ((T.carView || T.fogFar) + 40) / MZ);   // hidden in the fog beyond that
     if (!c.mesh.visible) continue;
     trackPos(mod(c.d, L), c.x, _a);
     c.mesh.position.set(_a.x, _a.y + 0.03, _a.z);
@@ -1947,17 +2359,31 @@ function sync3D(dt) {
   for (const r of rivals) poseBike(r, false, dt);
   poseBike(cop, false, dt);
   syncPeds();
+  for (const rh of rhinos) {
+    const dz = rh.home * SEG + rh.pos / MZ - p.d;
+    rh.g.visible = dz > -SEG * 60 && dz < (T.fogFar + 20) / MZ;
+    if (rh.g.visible) stepRhino(rh, dt, rhinoAt, SEG, MZ);
+  }
+  if (riverFlow) riverFlow.offset.y -= dt * 0.035;   // the Narayani flowing downstream
+  for (const dr of deer) {
+    const dz = dr.home * SEG + dr.z / MZ - p.d;
+    dr.g.visible = dz > -SEG * 40 && dz < Math.min(320, T.fogFar) / MZ;
+    if (dr.g.visible) stepDeer(dr, dt, rhinoAt, SEG, MZ, MX, p.d);
+  }
 
   // chase camera
   camX = lerp(camX, p.x, Math.min(1, dt * 4));
   const back = state === 'attract' ? 1100 : 760;
-  trackPos(p.d - back, camX * 0.85, _a);
-  trackPos(p.d + 2200, camX * 0.5, _b);
-  trackPos(p.d, 0, _c);
+  // out on the Gwarko service road the camera follows the rider all the way over, beside the wall
+  const sv = clamp((-camX - 1.1) / 0.4, 0, 1), fa = lerp(0.85, 1, sv), fb = lerp(0.5, 1, sv);
+  trackPos(p.d - back, camX * fa, _a);
+  trackPos(p.d + 2200, camX * fb, _b);
+  trackPos(p.d, camX * fa, _c);
+  if (camX * fa < -1.16) _b.y = trackPos(p.d + 2200, camX * fa, _cl).y;   // down on the service road, look along it
   const sx = shake > 0 ? (Math.random() - 0.5) * shake * 0.4 : 0, sy = shake > 0 ? (Math.random() - 0.5) * shake * 0.3 : 0;
   camera.position.set(_a.x + sx, Math.max(_a.y, _c.y) + 2.05 + sy, _a.z);
   camera.lookAt(_b.x, _b.y + 1.0, _b.z);
-  const fovT = 64 + (p.speed / BASE_MAX) * 10;
+  const fovT = window.__abFov || 64 + (p.speed / BASE_MAX) * 10;   // __abFov: debug zoom for model checks
   if (Math.abs(camera.fov - fovT) > 0.1) { camera.fov = lerp(camera.fov, fovT, Math.min(1, dt * 2)); camera.updateProjectionMatrix(); }
 
   if (state === 'cut' || (state === 'results' && cut.last)) cutCamera(dt);
@@ -1971,7 +2397,9 @@ function sync3D(dt) {
   sun.target.position.set(_c.x, _c.y, _c.z);
   const pc = Math.floor(p.d / SEG / CHUNK), ahead = Math.ceil(T.fogFar / (CHUNK * SEGM)) + 1;
   chunks.forEach((list, i) => { if (!list) return; const v = i >= pc - 1 && i <= pc + ahead; for (const m of list) m.visible = v; });
-  if (water) { water.material.map.offset.y -= dt * 0.08; water.material.map.offset.x += dt * 0.02; }
+  if (water) { const k = T.lake ? 0.2 : 1; water.material.map.offset.y -= dt * 0.08 * k; water.material.map.offset.x += dt * 0.02 * k; }
+  if (lakeLife) lakeLife.step(dt, camera.position);
+  if (ringLife) ringLife.step(dt, camera.position);
 }
 
 // ---------- HUD ----------
@@ -2110,6 +2538,14 @@ function drawHUD() {
       hctx.globalAlpha = a;
       txt('YOU WIN!', W / 2, H * 0.26, 100 * k2, '#ffc83d', 'center');
       txt(T.name.toUpperCase(), W / 2, H * 0.26 + 70 * k2, 26 * k2, '#f6efe6', 'center');
+    } else if (cut.kind === 'close') {
+      txt(ordinal(cut.place).toUpperCase(), W / 2, H * 0.24, 92 * k2, '#f6efe6', 'center');
+      txt(cut.place === 2 ? 'SO CLOSE!' : 'NOT BAD!', W / 2, H * 0.24 + 64 * k2, 28 * k2, '#ffc83d', 'center');
+    } else if (cut.kind === 'lose') {
+      drawSteam(k2);
+      hctx.globalAlpha = a;
+      txt(ordinal(cut.place).toUpperCase(), W / 2, H * 0.15, 92 * k2, '#9a948c', 'center');
+      txt(cut.place >= 7 ? 'THAT HURT.' : 'NOT GOOD ENOUGH', W / 2, H * 0.15 + 64 * k2, 28 * k2, '#ff6a1a', 'center');
     } else if (cut.kind === 'busted') txt('BUSTED!', W / 2, H * 0.3, 96 * k2, (frame >> 3) % 2 ? '#ff3b30' : '#3b82ff', 'center');
     else txt('WRECKED', W / 2, H * 0.4, 104 * k2, '#f6efe6', 'center');
     hctx.globalAlpha = 1;
@@ -2436,7 +2872,7 @@ mp.net.on('left', m => {
 mp.net.on('results', m => {
   if (state === 'cut') {
     // results came in mid-scene: end it here, keeping how the race really ended
-    mp.myStatus = cut.kind === 'busted' ? 'busted' : cut.kind === 'win' ? 'finished' : 'wrecked';
+    mp.myStatus = cut.kind === 'busted' ? 'busted' : cut.kind === 'wasted' ? 'wrecked' : 'finished';
     cut.kind = null; raceOver = true; state = 'results';
     document.getElementById('game').style.filter = '';
   }
@@ -2593,7 +3029,8 @@ requestAnimationFrame(loop);
 // Debug hook for automated checks.
 window.__ab = {
   get state() { return state; }, player, startRace, input, cop, save, mp,
-  get rivals() { return rivals; }, get cars() { return cars; }, get segs() { return segs; }, get world() { return world; }, THREE, trackPos, groundAt, sceneryBase, crash, runOver, get peds() { return peds; },
+  get rivals() { return rivals; }, get cars() { return cars; }, get segs() { return segs; }, get world() { return world; }, THREE, trackPos, groundAt, sceneryBase, crash, runOver, get peds() { return peds; }, get rhinos() { return rhinos; }, get deer() { return deer; }, get terrainH() { return terrainH; }, get lakeLife() { return lakeLife; },
+  get camera() { return camera; }, get ring() { return ring; },
   step(n) { for (let i = 0; i < n; i++) update(STEP); render(STEP); },
   tick(n) { for (let i = 0; i < n; i++) update(STEP); },
   info() { return renderer.info.render; },
