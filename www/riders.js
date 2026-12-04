@@ -516,6 +516,53 @@ function wingProjectors(model, color) {
     model.add(p);
   }
 }
+// Hyper underglow: two crisp neon rails on the road between the wheels and
+// glowing chevrons between them that scroll forward, as if the road races by.
+function chevronTex(color) {
+  const key = 'chev' + color;
+  if (glowCache.has(key)) return glowCache.get(key);
+  const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  g.strokeStyle = color; g.lineWidth = 14; g.lineJoin = 'miter'; g.lineCap = 'butt';
+  g.shadowColor = color; g.shadowBlur = 10;
+  g.beginPath(); g.moveTo(22, 92); g.lineTo(64, 40); g.lineTo(106, 92); g.stroke();    // one ^ per tile
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.RepeatWrapping;
+  glowCache.set(key, t);
+  return t;
+}
+function railTex(color) {
+  const key = 'rail' + color;
+  if (glowCache.has(key)) return glowCache.get(key);
+  const c = document.createElement('canvas'); c.width = 64; c.height = 256;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 64, 0);
+  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.4, color); gr.addColorStop(0.5, '#ffffff'); gr.addColorStop(0.6, color); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 256);
+  const fade = g.createLinearGradient(0, 0, 0, 256);                 // soft ends
+  fade.addColorStop(0, 'rgba(0,0,0,1)'); fade.addColorStop(0.15, 'rgba(0,0,0,0)'); fade.addColorStop(0.85, 'rgba(0,0,0,0)'); fade.addColorStop(1, 'rgba(0,0,0,1)');
+  g.globalCompositeOperation = 'destination-out'; g.fillStyle = fade; g.fillRect(0, 0, 64, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  glowCache.set(key, t);
+  return t;
+}
+function neonRails(model, color) {
+  const glowMat = map => new THREE.MeshBasicMaterial({ map, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+  const flat = (w, d, mat, x, z) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), mat);
+    m.position.set(x, 0.022, z); m.renderOrder = 3; m.userData.own = true; m.userData.ground = true;
+    model.add(m);
+    return m;
+  };
+  const rail = glowMat(railTex(color));
+  for (const x of [-0.52, 0.52]) flat(0.1, 1.0, rail, x, -0.08);
+  // chevrons: their own texture copy, scrolled forward a little every frame
+  const tex = chevronTex(color).clone(); tex.needsUpdate = true; tex.repeat.set(1, 3);
+  const chev = flat(0.95, 0.95, glowMat(tex), 0, -0.08);
+  chev.scale.z = -1;                                                 // arrows point to the front
+  chev.material.side = THREE.DoubleSide;
+  chev.onBeforeRender = () => { tex.offset.y = (performance.now() / 600) % 1; };
+}
 function groundGlow(model, shape, color, w, d) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: groundGlowTex(shape, color), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
@@ -611,7 +658,8 @@ function addTierParts(model, tier, look, body) {
     const neon = new THREE.MeshStandardMaterial({ color: lightCol, emissive: lightCol, emissiveIntensity: 2.2 });
     part(new THREE.BoxGeometry(0.03, 0.01, 0.8), neon, 0, 0.18, -0.05).castShadow = false;
     // between the wheels only: the wheelbase runs from about z -0.6 (rear) to +0.45 (front)
-    groundGlow(model, 'oval', lightCol, 1.5, 1.05).position.z = -0.08;
+    groundGlow(model, 'oval', lightCol, 1.45, 1.0).position.z = -0.08;
+    neonRails(model, lightCol);
     if (fitsSuper) {
       const pipe = std('#2a2b2e', { metalness: 0.9, roughness: 0.25 });
       part(new THREE.CylinderGeometry(0.045, 0.05, 0.42, 14), pipe, 0.17, 0.28, -0.6, Math.PI / 2 + 0.15);
