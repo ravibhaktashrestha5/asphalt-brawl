@@ -325,6 +325,10 @@ export function makeBikeGLB(look) {
   const free = new THREE.Group(), pivot = new THREE.Group();
   free.rotation.y = Math.PI;
   g.add(free); free.add(pivot);
+  // light thrown on the road stays flat on it: it turns with the bike but never leans
+  const flat = new THREE.Group(); flat.rotation.y = Math.PI; g.add(flat);
+  const grounded = []; model.traverse(o => { if (o.userData.ground) grounded.push(o); });
+  for (const o of grounded) flat.add(o);
 
   // leather sleeves over the T-shirt arms, gloves, full-face helmet
   for (const s of ['L', 'R']) {
@@ -504,7 +508,7 @@ function wingProjectors(model, color) {
     // inner edge beside the bike, projector end at the front (model +z is forward)
     w.position.set(side * (0.22 + 0.675), 0.02, 0.5 - 2.4 / 2);
     w.scale.set(side, 1, -1);
-    w.renderOrder = 2; w.userData.own = true;
+    w.renderOrder = 2; w.userData.own = true; w.userData.ground = true;
     model.add(w);
     // the little projector lamp low on the side, just behind the front wheel
     const p = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 8), led);
@@ -515,7 +519,7 @@ function wingProjectors(model, color) {
 function groundGlow(model, shape, color, w, d) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: groundGlowTex(shape, color), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
-  m.position.y = 0.02; m.renderOrder = 2; m.userData.own = true;
+  m.position.y = 0.02; m.renderOrder = 2; m.userData.own = true; m.userData.ground = true;
   model.add(m);
   return m;
 }
@@ -606,7 +610,8 @@ function addTierParts(model, tier, look, body) {
     // a slim blue light under the belly and its soft pool of light on the road
     const neon = new THREE.MeshStandardMaterial({ color: lightCol, emissive: lightCol, emissiveIntensity: 2.2 });
     part(new THREE.BoxGeometry(0.03, 0.01, 0.8), neon, 0, 0.18, -0.05).castShadow = false;
-    groundGlow(model, 'oval', lightCol, 1.6, 2.6);
+    // between the wheels only: the wheelbase runs from about z -0.6 (rear) to +0.45 (front)
+    groundGlow(model, 'oval', lightCol, 1.5, 1.05).position.z = -0.08;
     if (fitsSuper) {
       const pipe = std('#2a2b2e', { metalness: 0.9, roughness: 0.25 });
       part(new THREE.CylinderGeometry(0.045, 0.05, 0.42, 14), pipe, 0.17, 0.28, -0.6, Math.PI / 2 + 0.15);
