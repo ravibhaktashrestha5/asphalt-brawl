@@ -224,7 +224,7 @@ function std(color, o = {}) { return new THREE.MeshStandardMaterial(Object.assig
 // that tells it apart: a plate with its size, and its own tail details.
 const TIER = [
   { kind: 'cafe', plate: '250' },
-  { kind: 'superbike', plate: '600', fork: '#b9bdc3', caliper: '#c0392b', hub: '#b9bdc3', wheel: '#ecebe6', smoke: true, trim: '#f2f1ec' },
+  { kind: 'superbike', plate: '600', fork: '#b9bdc3', caliper: '#c0392b', hub: '#b9bdc3', wheel: '#ecebe6', smoke: true, trim: '#f2f1ec', projectors: true },
   { kind: 'touring', noPlate: true },
   { kind: 'sport', plate: '1200', wheel: '#c9a227', second: '#141517', gloss: true, wings: true, glow: true, fatRear: true },
   // Supersport 1250RR: the same real sport bike as the Hyper, in race-replica
@@ -708,6 +708,24 @@ function addTierParts(model, tier, look, body) {
       g.translate(0, -0.961, -0.744); g.scale(1.04, 1.32, 1.32); g.translate(0, 0.961, 0.744);
       o.geometry = g; o.userData.own = true;
     });
+  }
+  if (tier.projectors) {
+    // twin projector headlights with LED halo rings and angled LED brows
+    const white = new THREE.MeshStandardMaterial({ color: '#eaf4ff', emissive: '#d8ecff', emissiveIntensity: 2.8 });
+    const lens = new THREE.MeshPhysicalMaterial({ color: '#1a2230', metalness: 0.6, roughness: 0.05, clearcoat: 1 });
+    for (const sx of [-1, 1]) {
+      const p = frontSurface(model, body, sx * 0.065, 0.83);
+      if (!p) continue;
+      const l = new THREE.Mesh(new THREE.CircleGeometry(0.026, 20), lens);
+      l.position.set(p.x, p.y, p.z + 0.008); l.userData.own = true; model.add(l);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.0045, 8, 28), white);
+      ring.position.set(p.x, p.y, p.z + 0.01); ring.userData.own = true; model.add(ring);
+      const b = frontSurface(model, body, sx * 0.075, 0.875);
+      if (b) {
+        const brow = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.01, 0.01), white);
+        brow.position.set(b.x, b.y, b.z + 0.006); brow.rotation.z = sx * 0.35; brow.userData.own = true; model.add(brow);
+      }
+    }
   }
   if (tier.raceFace) {
     // its own face: angled LED eyes, a central ram-air intake and a carbon chin splitter
