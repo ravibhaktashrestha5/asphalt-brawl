@@ -4,6 +4,7 @@
 import * as THREE from './vendor/three.module.min.js';
 import { GLTFLoader } from './vendor/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from './vendor/jsm/utils/BufferGeometryUtils.js';
+import { nepaliPlate } from './plates.js';
 
 const FILES = {
   hatchback: 'hatchback-01', sedan: 'sedan-01', taxi: 'taxi-01', suv: 'suv-01',
@@ -107,6 +108,27 @@ function paint(src, color) {
 }
 
 const _q = new THREE.Quaternion(), _x = new THREE.Vector3(1, 0, 0);
+// Nepali number plates front and back, found on the bodywork with a ray from
+// ahead and from behind so they sit flush on the bumpers.
+const _pr = new THREE.Raycaster(), _po = new THREE.Vector3(), _pd = new THREE.Vector3();
+function addPlates(inner, c) {
+  const kind = c.model === 'taxi' ? 'taxi' : c.model === 'bus' ? 'bus' : c.model === 'boxtruck' ? 'truck' : c.model === 'tractor' ? 'tractor' : 'car';
+  const big = kind === 'bus' || kind === 'truck';
+  const h = big ? 0.75 : kind === 'tractor' ? 0.9 : 0.5, w = big ? 0.5 : 0.36;
+  const mat = new THREE.MeshStandardMaterial({ map: nepaliPlate(kind, (c.seed || 0) + 11), roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -4 });
+  inner.updateMatrixWorld(true);
+  for (const dir of [1, -1]) {                               // +1: the front (model +z), -1: the back
+    _po.set(0, h, dir * 14).applyMatrix4(inner.matrixWorld);
+    _pr.set(_po, _pd.set(0, 0, -dir).transformDirection(inner.matrixWorld));
+    const hit = _pr.intersectObject(inner, true)[0];
+    if (!hit) continue;
+    const p = inner.worldToLocal(hit.point.clone());
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.53), mat);
+    plate.position.set(0, p.y, p.z + dir * 0.012);
+    if (dir < 0) plate.rotation.y = Math.PI;
+    inner.add(plate);
+  }
+}
 // Build one traffic vehicle. c.model picks the model, c.color the main paint,
 // c.color2 the second paint (bus band, truck cargo box).
 export function makeVehicleGLB(c) {
@@ -131,6 +153,7 @@ export function makeVehicleGLB(c) {
   };
   addModel(c.model, 0);
   if (c.model === 'tractor') addModel('trailer', -5.45);   // hitched behind
+  addPlates(inner, c);
   let spin = 0;
   outer.userData = {
     glb: true, model: inner,

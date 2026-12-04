@@ -3,6 +3,7 @@
 import * as THREE from './vendor/three.module.min.js';
 import { loadModels, modelsReady, makeBikeGLB, poseArms, poseFallen, attachRider, makePedestrian, ensureBike, tierKind, bikeLoaded } from './riders.js';
 import { Net, defaultServer } from './net.js';
+import { setPlateZone } from './plates.js';
 import { loadVehicles, vehiclesReady, makeVehicleGLB, pickModel } from './vehicles.js';
 
 // ---------- logic constants (game units) ----------
@@ -1305,7 +1306,7 @@ function startRace(idx, room) {
   if (!bikeLoaded(tierKind(save.bike))) ensureBike(tierKind(save.bike)).then(ok => { if (ok) refreshPlayerBike(); });
   cut.kind = null; cut.last = null; document.getElementById('game').style.filter = '';
   trackIdx = idx; T = TRACKS[idx];
-  buildTrack(T); resetPlayer(); spawnCars(); spawnPeds();
+  setPlateZone(T.id); buildTrack(T); resetPlayer(); spawnCars(); spawnPeds();
   const R = rng(Date.now() & 0xffff);
   const gridD = i => startD - SEG * 2.6 * (i >> 1), gridX = i => (i % 2 ? 0.42 : -0.42);
   if (room) {
@@ -1339,7 +1340,7 @@ function startRace(idx, room) {
 function startAttract() {
   cut.kind = null; cut.last = null; document.getElementById('game').style.filter = '';
   T = TRACKS[Math.min(save.unlocked, TRACKS.length - 1)];
-  buildTrack(T); resetPlayer(); spawnCars(); spawnPeds(); rivals = []; cop.active = false;
+  setPlateZone(T.id); buildTrack(T); resetPlayer(); spawnCars(); spawnPeds(); rivals = []; cop.active = false;
   spawnActors();
   player.speed = BASE_MAX * 0.55;
   state = 'attract';

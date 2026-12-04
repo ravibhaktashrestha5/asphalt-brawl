@@ -6,6 +6,7 @@
 import * as THREE from './vendor/three.module.min.js';
 import { GLTFLoader } from './vendor/jsm/loaders/GLTFLoader.js';
 import { clone as skeletonClone } from './vendor/jsm/utils/SkeletonUtils.js';
+import { nepaliPlate } from './plates.js';
 
 const M = { ready: false };
 
@@ -273,6 +274,7 @@ export function makeBikeGLB(look) {
       else if (tier && tier.second && m.name === 'Paint_White') r = tint(m, tier.second, { metalness: 0.5, roughness: 0.3 });
       else if (m.name === 'Paint_Cream') r = tint(m, '#e9e2d0');
       else if (m.name === 'Lamp_Red') { r = m.clone(); r.emissive = new THREE.Color('#3a0000'); tail = r; }
+      else if (m.name === 'Plate') { r = m.clone(); r.color.set('#ffffff'); }   // Nepali plate, fitted below
       else if (tier && m.name === 'Paint_Black') {
         if (onWheel && tier.wheel) r = tint(m, tier.wheel, tier.gloss ? { metalness: 1, roughness: 0.25 } : { metalness: 0.2, roughness: 0.35 });
         else if (!onWheel && tier.trim) r = tint(m, tier.trim, { metalness: 0.5, roughness: 0.3 });
@@ -288,6 +290,19 @@ export function makeBikeGLB(look) {
     o.material = Array.isArray(o.material) ? o.material.map(pick) : pick(o.material);
   });
   model.add(bike);
+  // The model's plate uses only part of its texture sheet: fit a Nepali plate
+  // exactly into the area its UVs cover.
+  const plateTex = nepaliPlate('bike', undefined, true);
+  bike.traverse(o => {
+    if (!o.isMesh || !o.material || o.material.name !== 'Plate' || !o.geometry.attributes.uv) return;
+    const uv = o.geometry.attributes.uv;
+    let u0 = 1e9, v0 = 1e9, u1 = -1e9, v1 = -1e9;
+    for (let i = 0; i < uv.count; i++) { u0 = Math.min(u0, uv.getX(i)); u1 = Math.max(u1, uv.getX(i)); v0 = Math.min(v0, uv.getY(i)); v1 = Math.max(v1, uv.getY(i)); }
+    const t = plateTex.clone(); t.needsUpdate = true;
+    t.repeat.set(1 / Math.max(1e-3, u1 - u0), 1 / Math.max(1e-3, v1 - v0));
+    t.offset.set(-u0 * t.repeat.x, -v0 * t.repeat.y);
+    o.material.map = t; o.material.needsUpdate = true;
+  });
   if (tier) addTierParts(model, tier, look, bike);   // after the body is attached, so rays onto it line up
   const wheels = ['Wheel_Front', 'Wheel_Rear'].map(n => { const w = bike.getObjectByName(n); return { o: w, rest: w.rotation.x }; });
   const stand = bike.getObjectByName('Side_Stand');
