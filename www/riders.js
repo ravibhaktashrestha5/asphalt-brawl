@@ -229,7 +229,7 @@ const TIER = [
   { kind: 'sport', plate: '1200', wheel: '#c9a227', second: '#141517', gloss: true, wings: true, glow: true, fatRear: true },
   // Supersport 1250RR: the same real sport bike as the Hyper, in race-replica
   // colours (your paint with white), black wheels and its own exhaust in titanium
-  { kind: 'sport', wheel: '#17181b', gloss: true, fatRear: true, exhaust: '#8e9299', smoke: true, underglow: true, wheelLights: true },
+  { kind: 'sport', wheel: '#141518', gloss: true, fatRear: true, exhaust: '#b8bcc2', smoke: true, caliper: '#c9a227', headlight: true, underglow: true, wheelLights: true, decal: '1250RR' },
 ];
 const plateCache = new Map();
 function plateTex(text, color) {
@@ -277,7 +277,8 @@ export function makeBikeGLB(look) {
         if (onWheel && tier.wheel) r = tint(m, tier.wheel, tier.gloss ? { metalness: 1, roughness: 0.25 } : { metalness: 0.2, roughness: 0.35 });
         else if (!onWheel && tier.trim) r = tint(m, tier.trim, { metalness: 0.5, roughness: 0.3 });
       } else if (tier && m.name === 'Fork_Gold' && tier.fork) r = tint(m, tier.fork);
-      else if (tier && m.name === 'Caliper_Gold' && tier.caliper) r = tint(m, tier.caliper);
+      else if (tier && (m.name === 'Caliper_Gold' || m.name === 'Caliper_Red') && tier.caliper) r = tint(m, tier.caliper, { metalness: 0.8, roughness: 0.3 });
+      else if (tier && tier.headlight && m.name === 'Lamp_LED') { r = m.clone(); r.emissive = new THREE.Color('#d8ecff'); r.emissiveIntensity = 2.6; }
       else if (tier && m.name === 'Rim_Gold' && tier.hub) r = tint(m, tier.hub);
       else if (tier && tier.exhaust && m.name === 'Exhaust') r = tint(m, tier.exhaust, { metalness: 1, roughness: 0.18 });
       else if (tier && tier.smoke && (m.name === 'Glass' || m.name === 'Screen')) r = tint(m, '#2a2f36', { transparent: true, opacity: 0.85 });
@@ -286,8 +287,8 @@ export function makeBikeGLB(look) {
     };
     o.material = Array.isArray(o.material) ? o.material.map(pick) : pick(o.material);
   });
-  if (tier) addTierParts(model, tier, look, bike);
   model.add(bike);
+  if (tier) addTierParts(model, tier, look, bike);   // after the body is attached, so rays onto it line up
   const wheels = ['Wheel_Front', 'Wheel_Rear'].map(n => { const w = bike.getObjectByName(n); return { o: w, rest: w.rotation.x }; });
   const stand = bike.getObjectByName('Side_Stand');
   if (stand) stand.visible = false;
@@ -399,6 +400,20 @@ function bodyStrip(model, body, x, z0, z1, mat, width, steps = 12) {
     model.add(seg);
   }
 }
+// Model name in slanted racing letters with an accent slash, on a clear background.
+function decalTex(text, accent) {
+  const key = 'decal' + text + accent;
+  if (glowCache.has(key)) return glowCache.get(key);
+  const c = document.createElement('canvas'); c.width = 320; c.height = 100;
+  const g = c.getContext('2d');
+  g.fillStyle = accent; g.beginPath(); g.moveTo(10, 92); g.lineTo(70, 92); g.lineTo(110, 60); g.lineTo(50, 60); g.closePath(); g.fill();
+  g.font = 'italic 900 64px Arial, sans-serif'; g.textBaseline = 'middle';
+  g.lineWidth = 6; g.strokeStyle = '#ffffff'; g.strokeText(text, 96, 46);
+  g.fillStyle = '#121214'; g.fillText(text, 96, 46);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  glowCache.set(key, t);
+  return t;
+}
 // Light from an underglow, painted onto the road under the bike: a soft oval,
 // or a pair of little wings. Additive, so it reads as light, not as an object.
 const glowCache = new Map();
@@ -437,6 +452,52 @@ function groundGlowTex(shape, color) {
   glowCache.set(key, t);
   return t;
 }
+// One projected wing, like the LED "angel wing" lights sold for sport bikes:
+// separate feather stripes fanning out from a projector beside the bike.
+// u runs outwards from the bike, v from the front (projector) to the back.
+function wingTex(color) {
+  const key = 'wingp' + color;
+  if (glowCache.has(key)) return glowCache.get(key);
+  const W = 256, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.strokeStyle = color; g.lineCap = 'round';
+  g.shadowColor = color; g.shadowBlur = 10;
+  const N = 18;
+  for (let k = 0; k < N; k++) {
+    const t = k / (N - 1);
+    const y0 = (0.04 + t * 0.78) * H;                         // feathers start one after another down the bike's side
+    const ang = (12 + t * 62) * Math.PI / 180;                // flat near the projector, steeper towards the back
+    const len = (0.26 + Math.sin(Math.min(1, t * 1.25) * Math.PI * 0.62) * 0.62) * W * 1.25;
+    const x0 = 6 + t * 10;
+    g.lineWidth = 15 - t * 4;
+    g.beginPath(); g.moveTo(x0, y0);
+    g.quadraticCurveTo(x0 + Math.cos(ang) * len * 0.55, y0 + Math.sin(ang) * len * 0.35, x0 + Math.cos(ang) * len, y0 + Math.sin(ang) * len);
+    g.stroke();
+  }
+  // the beam from the projector to the first feathers
+  const beam = g.createRadialGradient(4, 6, 2, 4, 6, 70);
+  beam.addColorStop(0, color); beam.addColorStop(1, 'rgba(0,0,0,0)');
+  g.shadowBlur = 0; g.fillStyle = beam; g.fillRect(0, 0, 90, 90);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  glowCache.set(key, t);
+  return t;
+}
+function wingProjectors(model, color) {
+  const mat = new THREE.MeshBasicMaterial({ map: wingTex(color), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4 });
+  const led = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 3 });
+  for (const side of [-1, 1]) {
+    const w = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 2.1).rotateX(-Math.PI / 2), mat);
+    // inner edge beside the bike, projector end at the front (model +z is forward)
+    w.position.set(side * (0.24 + 0.575), 0.02, 0.45 - 2.1 / 2);
+    w.scale.set(side, 1, -1);
+    w.renderOrder = 2; w.userData.own = true;
+    model.add(w);
+    // the little projector lamp low on the side, just behind the front wheel
+    const p = new THREE.Mesh(new THREE.SphereGeometry(0.018, 10, 8), led);
+    p.position.set(side * 0.2, 0.32, 0.42); p.userData.own = true;
+    model.add(p);
+  }
+}
 function groundGlow(model, shape, color, w, d) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: groundGlowTex(shape, color), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
@@ -471,20 +532,34 @@ function addTierParts(model, tier, look, body) {
     const duck = part(new THREE.BoxGeometry(0.24, 0.025, 0.17), std(look.bike, { roughness: 0.3, metalness: 0.3 }), 0, 0.97, -0.9, 0.45);
     duck.castShadow = true;
   }
+  if (tier.decal) {
+    const tex = decalTex(tier.decal, lightCol);
+    for (const side of [-1, 1]) {
+      model.updateMatrixWorld(true);
+      _rf.set(side * 1, 0.66, 0.26).applyMatrix4(model.matrixWorld);
+      _ray.set(_rf, _rd.set(-side, 0, 0).transformDirection(model.matrixWorld));
+      const hit = _ray.intersectObject(body, true)[0];
+      if (!hit) continue;
+      const p = model.worldToLocal(hit.point.clone());
+      const d = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.075), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -4 }));
+      d.position.set(p.x + side * 0.004, p.y, p.z); d.rotation.y = side * Math.PI / 2; d.userData.own = true;
+      model.add(d);
+    }
+  }
   if (tier.underglow) {
     // a slim light under the belly, spreading on the road as a pair of wings
     const led = new THREE.MeshStandardMaterial({ color: lightCol, emissive: lightCol, emissiveIntensity: 2.6 });
     part(new THREE.BoxGeometry(0.03, 0.01, 0.6), led, 0, 0.17, 0.02).castShadow = false;
-    groundGlow(model, 'wings', lightCol, 2.8, 1.4).rotation.y = Math.PI;   // leading edge towards the front
+    wingProjectors(model, lightCol);
   }
   if (tier.wheelLights) {
     // LED rings on both sides of each wheel; they sit on the wheels, so they spin with them
-    const ring = new THREE.MeshStandardMaterial({ color: lightCol, emissive: lightCol, emissiveIntensity: 2.4 });
+    const ring = new THREE.MeshStandardMaterial({ color: lightCol, emissive: lightCol, emissiveIntensity: 1.4 });
     for (const name of ['Wheel_Front', 'Wheel_Rear']) {
       const w = body.getObjectByName(name);
       if (!w) continue;
       for (const x of [-0.07, 0.07]) {
-        const r = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.006, 6, 40).rotateY(Math.PI / 2), ring);
+        const r = new THREE.Mesh(new THREE.TorusGeometry(0.212, 0.0055, 6, 48).rotateY(Math.PI / 2), ring);
         r.position.x = x; r.userData.own = true;
         w.add(r);
       }
