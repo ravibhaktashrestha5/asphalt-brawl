@@ -173,12 +173,28 @@ function std(color, o = {}) { return new THREE.MeshStandardMaterial(Object.assig
 
 // What each garage bike looks like. tier 0 Street 250, 1 Sport 600,
 // 2 Tourer 900, 3 Hyper 1200. Only looks: speed comes from the game.
+// The chase camera sees the back of the bike, so every tier also gets a rear
+// that tells it apart: a plate with its size, and its own tail details.
 const TIER = [
-  { kind: 'cafe' },
-  { kind: 'superbike', fork: '#b9bdc3', caliper: '#c0392b', hub: '#b9bdc3' },
-  { kind: 'superbike', fork: '#26282b', caliper: '#b9bdc3', hub: '#3a3d42', luggage: true, screen: true },
-  { kind: 'superbike', wheel: '#c9a227', trim: '#131416', gloss: true, wings: true, glow: true },
+  { kind: 'cafe', plate: '250' },
+  { kind: 'superbike', plate: '600', fork: '#b9bdc3', caliper: '#c0392b', hub: '#b9bdc3', ducktail: true },
+  { kind: 'superbike', plate: '900', fork: '#26282b', caliper: '#b9bdc3', hub: '#3a3d42', luggage: true, screen: true },
+  { kind: 'superbike', plate: '1200', wheel: '#c9a227', trim: '#131416', gloss: true, wings: true, glow: true },
 ];
+const plateCache = new Map();
+function plateTex(text, color) {
+  const key = text + color;
+  if (plateCache.has(key)) return plateCache.get(key);
+  const c = document.createElement('canvas'); c.width = 128; c.height = 72;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f4f1e8'; g.fillRect(0, 0, 128, 72);
+  g.fillStyle = color; g.fillRect(0, 0, 128, 14); g.fillRect(0, 58, 128, 14);
+  g.fillStyle = '#111111'; g.font = '900 40px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 64, 37);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  plateCache.set(key, t);
+  return t;
+}
 export const TIER_COUNT = TIER.length;
 
 export function makeBikeGLB(look) {
@@ -305,6 +321,15 @@ export function makeBikeGLB(look) {
 // Extra parts that make the bigger bikes look the part.
 function addTierParts(model, tier, look) {
   const part = (geo, mat, x, y, z, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true; model.add(m); return m; };
+  const back = tier.kind === 'cafe' ? -1.02 : -1.0;          // just behind the tail
+  // rear number plate with the bike's size, readable from the chase camera
+  const plate = part(new THREE.PlaneGeometry(0.24, 0.135), new THREE.MeshStandardMaterial({ map: plateTex(tier.plate, look.bike), roughness: 0.6 }), 0, tier.kind === 'cafe' ? 0.6 : 0.64, back, -0.25);
+  plate.rotation.y = Math.PI; plate.castShadow = false;
+  if (tier.ducktail) {
+    // raised tail spoiler in the bike's colour
+    const duck = part(new THREE.BoxGeometry(0.24, 0.025, 0.17), std(look.bike, { roughness: 0.3, metalness: 0.3 }), 0, 0.97, -0.9, 0.45);
+    duck.castShadow = true;
+  }
   if (tier.screen) {
     // tall touring windscreen above the stock one
     part(new THREE.BoxGeometry(0.34, 0.3, 0.012), new THREE.MeshStandardMaterial({ color: '#9fb4c4', transparent: true, opacity: 0.35, roughness: 0.05, metalness: 0.2 }), 0, 1.13, 0.58, -0.55);
@@ -328,11 +353,15 @@ function addTierParts(model, tier, look) {
     }
   }
   if (tier.glow) {
-    // neon strip underneath and glowing exhaust tips
-    const neon = new THREE.MeshStandardMaterial({ color: '#21e6ff', emissive: '#21e6ff', emissiveIntensity: 2 });
-    part(new THREE.BoxGeometry(0.05, 0.015, 1.1), neon, 0, 0.2, -0.05).castShadow = false;
-    const fire = new THREE.MeshStandardMaterial({ color: '#ff7a1a', emissive: '#ff5a10', emissiveIntensity: 2.5 });
-    part(new THREE.CylinderGeometry(0.035, 0.035, 0.02, 14), fire, -0.17, 0.24, -0.775, Math.PI / 2).castShadow = false;
+    // wide neon strip underneath, a full-width LED tail bar and twin glowing exhausts
+    const neon = new THREE.MeshStandardMaterial({ color: '#21e6ff', emissive: '#21e6ff', emissiveIntensity: 2.2 });
+    part(new THREE.BoxGeometry(0.3, 0.015, 1.2), neon, 0, 0.19, -0.05).castShadow = false;
+    const led = new THREE.MeshStandardMaterial({ color: '#ff2a1a', emissive: '#ff1a0a', emissiveIntensity: 3 });
+    part(new THREE.BoxGeometry(0.34, 0.03, 0.02), led, 0, 0.88, -0.99).castShadow = false;
+    const pipe = std('#2a2b2e', { metalness: 0.9, roughness: 0.25 });
+    part(new THREE.CylinderGeometry(0.045, 0.05, 0.42, 14), pipe, 0.17, 0.28, -0.6, Math.PI / 2 - 0.15);
+    const fire = new THREE.MeshStandardMaterial({ color: '#ff7a1a', emissive: '#ff5a10', emissiveIntensity: 3 });
+    for (const x of [-0.17, 0.17]) part(new THREE.CylinderGeometry(0.04, 0.04, 0.02, 14), fire, x, x > 0 ? 0.31 : 0.24, x > 0 ? -0.81 : -0.775, Math.PI / 2).castShadow = false;
   }
 }
 

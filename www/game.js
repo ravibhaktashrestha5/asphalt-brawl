@@ -1,7 +1,7 @@
 // Asphalt Brawl: motorbike combat racing across Nepal.
 // Real 3D (Three.js) with procedurally generated textures. All art is made in code.
 import * as THREE from './vendor/three.module.min.js';
-import { loadModels, modelsReady, makeBikeGLB, poseArms, poseFallen, attachRider, makePedestrian, TIER_COUNT } from './riders.js';
+import { loadModels, modelsReady, makeBikeGLB, poseArms, poseFallen, attachRider, makePedestrian } from './riders.js';
 import { Net, defaultServer } from './net.js';
 import { loadVehicles, vehiclesReady, makeVehicleGLB, pickModel } from './vehicles.js';
 
@@ -40,11 +40,34 @@ const RIVALS = [
 const PLAYER_LOOK = { jacket: '#c4361c', helmet: '#f4f4f2', helmetA: '#d6262b', helmetB: '#1f3f9f', bike: '#c41e24', pants: '#3b4a66' };
 // Paints the player can pick in the garage.
 const PAINTS = [['#c41e24', 'Red'], ['#1f5fd1', 'Blue'], ['#1f9d4c', 'Green'], ['#f6c623', 'Yellow'], ['#ff6a1a', 'Orange'], ['#7d3c98', 'Purple'], ['#f2f2f2', 'White'], ['#1e1e1e', 'Black']];
+// Helmet designs and riding outfits the player can pick in the garage.
+const HELMETS = [
+  { name: 'Nepal', helmet: '#f4f4f2', helmetA: '#d6262b', helmetB: '#1f3f9f' },
+  { name: 'Blaze', helmet: '#d62a1e', helmetA: '#ffb020', helmetB: '#1a1a1a' },
+  { name: 'Ice', helmet: '#e8f6ff', helmetA: '#21b6e6', helmetB: '#0f3a6b' },
+  { name: 'Stealth', helmet: '#1b1c1f', helmetA: '#5b6069', helmetB: '#c0392b' },
+  { name: 'Gold', helmet: '#c9a227', helmetA: '#111111', helmetB: '#f4f4f2' },
+  { name: 'Jungle', helmet: '#2f7a3a', helmetA: '#f6c623', helmetB: '#111111' },
+];
+const OUTFITS = [
+  { name: 'Red leather', jacket: '#c4361c', pants: '#3b4a66' },
+  { name: 'Black leather', jacket: '#1f1f24', pants: '#23232a' },
+  { name: 'Blue racing', jacket: '#1f5fd1', pants: '#22305a' },
+  { name: 'Brown jacket', jacket: '#6b4226', pants: '#3a2b1c' },
+  { name: 'White', jacket: '#e8e6e0', pants: '#2c3e50' },
+  { name: 'Green', jacket: '#2f6b3a', pants: '#2a3324' },
+];
 // The player's bike as it looks now: the bike owned and the paint chosen.
-// In a room the rider keeps the slot colours so players can tell each other apart.
+// In a room the rider keeps the room's look, the same one the other players
+// build for them, so everybody sees the same bike.
 function playerLook() {
-  if (mp.look) return Object.assign({}, mp.look, { tier: save.bike });
-  return Object.assign({}, PLAYER_LOOK, { tier: save.bike, bike: save.paint || PLAYER_LOOK.bike });
+  if (mp.look) return mp.look;
+  return gearLook({ tier: save.bike });
+}
+// The player's chosen paint, helmet and outfit, with any overrides.
+function gearLook(extra) {
+  const h = HELMETS[save.helmet || 0] || HELMETS[0], o = OUTFITS[save.outfit || 0] || OUTFITS[0];
+  return Object.assign({}, PLAYER_LOOK, { bike: save.paint || PLAYER_LOOK.bike, helmet: h.helmet, helmetA: h.helmetA, helmetB: h.helmetB, jacket: o.jacket, pants: o.pants }, extra);
 }
 // One look per multiplayer slot, so every rider in a room looks different.
 const MP_LOOKS = [
@@ -1982,7 +2005,7 @@ function refreshTracks() {
 }
 // ---------- garage: a turning 3D view of each bike ----------
 let garageTier = 0;
-const gv = { renderer: null, scene: null, camera: null, bike: null, key: '', raf: 0 };
+const gv = { renderer: null, scene: null, camera: null, bike: null, key: '', raf: 0, built: new Map() };
 function garageViewer() {
   if (gv.renderer) return gv;
   const canvas = document.getElementById('garageView');
@@ -2016,18 +2039,26 @@ function garageShow() {
   const owned = garageTier <= save.bike;
   lock.hidden = owned;
   if (!owned) lock.textContent = `Locked: ${BIKES[garageTier].name} for ${money(BIKES[garageTier].cost)}`;
-  if (!v || !modelsReady()) { if (!owned) return; lock.hidden = false; lock.textContent = 'Loading bikes...'; return; }
-  const look = Object.assign({}, PLAYER_LOOK, { tier: garageTier, bike: save.paint || PLAYER_LOOK.bike });
-  const key = garageTier + look.bike + owned;
+  if (!v) { lock.hidden = false; lock.textContent = '3D preview is not available on this device.'; return; }
+  if (!modelsReady()) { lock.hidden = false; lock.textContent = 'Loading bikes...'; return; }
+  const look = gearLook({ tier: garageTier });
+  const key = [garageTier, look.bike, save.helmet || 0, save.outfit || 0, owned].join('|');
   if (key !== gv.key) {
     if (gv.bike) gv.scene.remove(gv.bike);
-    gv.bike = makeBikeGLB(look);
-    if (!owned) {
-      // a locked bike shows as a dark silhouette until it is bought
-      const shade = new THREE.MeshStandardMaterial({ color: '#0d0b0a', roughness: 0.9 });
-      gv.bike.traverse(o => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(() => shade) : shade; });
+    // each look is built once and kept, so flicking through tabs and colours
+    // does not keep piling new bikes onto the GPU
+    let bike = gv.built.get(key);
+    if (!bike) {
+      bike = makeBikeGLB(look);
+      if (!owned) {
+        // a locked bike shows as a dark silhouette until it is bought
+        const shade = new THREE.MeshStandardMaterial({ color: '#0d0b0a', roughness: 0.9 });
+        bike.traverse(o => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(() => shade) : shade; });
+      }
+      gv.built.set(key, bike);
     }
-    gv.scene.add(gv.bike);
+    gv.bike = bike;
+    gv.scene.add(bike);
     gv.key = key;
   }
   if (!gv.raf) gv.raf = requestAnimationFrame(garageSpin);
@@ -2040,6 +2071,13 @@ function garageSpin(t) {
   gv.bike.rotation.y = window.__garageAngle ?? t * 0.0005;   // __garageAngle: debug hook for screenshots
   gv.renderer.render(gv.scene, gv.camera);
   gv.raf = requestAnimationFrame(garageSpin);
+}
+// Rebuild only the player's bike in the menu background after a change.
+function refreshPlayerBike() {
+  if (state !== 'attract' || !player.mesh || !modelsReady()) return;
+  actors.remove(player.mesh);
+  player.mesh = makeBikeGLB(playerLook());
+  actors.add(player.mesh);
 }
 function refreshGarage() {
   refreshMenu();
@@ -2067,9 +2105,27 @@ function refreshGarage() {
     bt.setAttribute('aria-label', name);
     bt.setAttribute('aria-checked', String((save.paint || PLAYER_LOOK.bike) === c));
     bt.style.background = c;
-    bt.addEventListener('click', () => { save.paint = c; persist(); refreshGarage(); if (state === 'attract') spawnActors(); });
+    bt.addEventListener('click', () => { save.paint = c; persist(); refreshGarage(); refreshPlayerBike(); });
     sw.appendChild(bt);
   }
+  // helmet designs and outfits: each swatch shows the design's colours
+  const pickRow = (id, list, field, colors) => {
+    const row = document.getElementById(id);
+    row.innerHTML = '';
+    list.forEach((item, i) => {
+      const bt = document.createElement('button');
+      const cs = colors(item);
+      bt.setAttribute('role', 'radio');
+      bt.setAttribute('aria-label', item.name);
+      bt.title = item.name;
+      bt.setAttribute('aria-checked', String((save[field] || 0) === i));
+      bt.style.background = `linear-gradient(135deg, ${cs[0]} 0 50%, ${cs[1]} 50% 72%, ${cs[2] || cs[1]} 72%)`;
+      bt.addEventListener('click', () => { save[field] = i; persist(); refreshGarage(); refreshPlayerBike(); });
+      row.appendChild(bt);
+    });
+  };
+  pickRow('garageHelmets', HELMETS, 'helmet', h => [h.helmet, h.helmetA, h.helmetB]);
+  pickRow('garageOutfits', OUTFITS, 'outfit', o => [o.jacket, o.pants]);
   const ub = document.getElementById('upgradeBtn');
   ub.disabled = !next || save.cash < next.cost;
   ub.textContent = next ? `Buy ${next.name} (${money(next.cost)})` : 'Maxed out';
@@ -2081,7 +2137,7 @@ document.getElementById('upgradeBtn').addEventListener('click', () => {
   save.cash -= next.cost; save.bike++; persist();
   garageTier = save.bike;
   refreshGarage();
-  if (state === 'attract') spawnActors();
+  refreshPlayerBike();
 });
 document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => { Snd.init(); showScreen(b.dataset.go); }));
 document.getElementById('soundBtn').addEventListener('click', () => { save.sound = !save.sound; persist(); refreshMenu(); Snd.init(); });
@@ -2297,6 +2353,7 @@ requestAnimationFrame(loop);
       if (bikes.status === 'rejected') console.warn('Bike models failed to load, using built-in bikes.', bikes.reason);
       if (traffic.status === 'rejected') console.warn('Vehicle models failed to load, using built-in cars.', traffic.reason);
       if (state === 'attract') spawnActors();
+      if (document.getElementById('garage').classList.contains('on')) refreshGarage();
     })
     .catch(err => console.warn('Bike models failed to load, using built-in bikes.', err))
     .finally(() => { raceBtn.disabled = false; raceBtn.textContent = 'Race'; });
