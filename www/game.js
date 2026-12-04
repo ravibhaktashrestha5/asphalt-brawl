@@ -2,7 +2,7 @@
 // Real 3D (Three.js) with procedurally generated textures. All art is made in code.
 import * as THREE from './vendor/three.module.min.js';
 import { loadModels, modelsReady, makeBikeGLB, poseArms, poseFallen, attachRider, makePedestrian } from './riders.js';
-import { Net, defaultServer, serverUrl } from './net.js';
+import { Net, defaultServer, serverUrl, findLanServer, isNative } from './net.js';
 import { loadVehicles, vehiclesReady, makeVehicleGLB, pickModel } from './vehicles.js';
 
 // ---------- logic constants (game units) ----------
@@ -1938,7 +1938,7 @@ function showScreen(id) {
   if (id === 'menu') refreshMenu();
   if (id === 'tracks') refreshTracks();
   if (id === 'garage') refreshGarage();
-  if (id === 'mp') mpRender();
+  if (id === 'mp') { mpRender(); mpFindServer(); }
 }
 function refreshMenu() {
   document.querySelectorAll('[data-cash]').forEach(e => { e.textContent = money(save.cash); });
@@ -2163,7 +2163,23 @@ function mpRender() {
   if (!host) mpStatus(room.state === 'racing' ? 'A race is on. You will join the next one.' : 'Waiting for the host to start the race...');
   else mpStatus(room.players.length < 2 ? 'Start now to race CPU riders, or wait for friends to join.' : '');
 }
+// The app looks for a room server on the Wi-Fi each time Multiplayer opens,
+// so nobody has to type its address. A typed address still works.
+let mpSearching = null;
+function mpFindServer() {
+  if (!isNative() || mp.net.open || mpSearching) return mpSearching;
+  mpStatus('Looking for a game server on this Wi-Fi...');
+  mpSearching = findLanServer(3000).then(found => {
+    mpSearching = null;
+    if (found) { $('mpServer').value = found; mpStatus('Found a game server on this Wi-Fi.'); }
+    else mpStatus($('mpServer').value.trim() ? '' : 'No game server found on this Wi-Fi. Start it on a computer (see How to play), or type its address.');
+    return found;
+  });
+  return mpSearching;
+}
 async function mpConnectAnd(fn) {
+  if (mpSearching) await mpSearching;
+  else if (!$('mpServer').value.trim()) await mpFindServer();
   const typed = $('mpServer').value.trim(), url = serverUrl(typed);
   const name = $('mpName').value.trim() || 'Rider';
   if (!/^wss?:\/\/\S+$/.test(url)) { mpStatus('Enter the server address, for example 192.168.1.5 on the same Wi-Fi.'); return; }

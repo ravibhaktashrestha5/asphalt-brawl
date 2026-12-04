@@ -17,9 +17,25 @@ export function serverUrl(input) {
 export function defaultServer() {
   try { const saved = localStorage.getItem('asphalt-brawl-server'); if (saved) return saved; } catch (e) { /* ignore */ }
   if (DEFAULT_SERVER) return DEFAULT_SERVER;
-  const native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
-  if (!native && (location.hostname === 'localhost' || location.hostname === '127.0.0.1')) return 'ws://localhost:8787';
+  if (isNative()) return '';
+  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') return 'ws://localhost:8787';
+  // opened from a computer on the Wi-Fi (http://192.168.x.x:5181): that computer runs the server
+  if (location.protocol === 'http:' && location.hostname) return location.hostname;
   return '';
+}
+export const isNative = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+
+// In the Android app, listen for a room server announcing itself on the Wi-Fi.
+// Resolves to an address for the Server box ("192.168.1.5"), or '' if none.
+export async function findLanServer(timeout = 3000) {
+  if (!isNative()) return '';
+  const C = window.Capacitor;
+  const P = (C.Plugins && C.Plugins.LanDiscovery) || (C.registerPlugin && C.registerPlugin('LanDiscovery'));
+  if (!P || !P.find) return '';
+  try {
+    const r = await P.find({ timeout });
+    return r && r.host ? r.host + (r.port && r.port !== 8787 ? ':' + r.port : '') : '';
+  } catch (e) { return ''; }
 }
 
 export class Net {

@@ -36,8 +36,8 @@ Online rooms for 2 to 8 riders: Multiplayer > Create room, share the 4-letter co
 One computer on the Wi-Fi runs the room server; every phone with the Android app joins it.
 
 1. On a Windows, Mac or Linux PC with [Node.js](https://nodejs.org) installed, open a terminal in `server/` and run `npm install` once, then `node server.mjs`. It prints lines like `Same Wi-Fi: type 192.168.1.5 in the game's Server box`.
-2. On Windows, allow Node.js through the firewall when asked (tick Private networks).
-3. In the app on every phone: Multiplayer, type that address (just the numbers, for example `192.168.1.5`) in Server. One player taps Create room and shares the 4-letter code; the others type it and tap Join room. Nobody else around? Start anyway: empty spots fill with CPU riders (the host can untick this in the lobby). The host's phone drives the CPU riders, everyone can knock them down, and if the host leaves the next host takes them over.
+2. On Windows, allow Node.js through the firewall when asked (tick Private networks). Set `ANNOUNCE=0` to stop it announcing itself on the network.
+3. In the app on every phone, open Multiplayer: it finds the server on the Wi-Fi by itself and fills in the address (the server announces itself on UDP port 8788). If it does not, type the address it printed (just the numbers, for example `192.168.1.5`) in Server. A phone browser opened at the computer's address (http://192.168.1.5:5181 while `npm run dev` runs) uses that computer automatically. One player taps Create room and shares the 4-letter code; the others type it and tap Join room. Nobody else around? Start anyway: empty spots fill with CPU riders (the host can untick this in the lobby). The host's phone drives the CPU riders, everyone can knock them down, and if the host leaves the next host takes them over.
 
 This works in the Android app and in the game opened from the PC itself (http://localhost:5181). The GitHub Pages site is served over https, so browsers there can only use a `wss://` internet server.
 

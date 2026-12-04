@@ -2,9 +2,11 @@
 // A light relay: clients simulate their own rider and send state; the server
 // keeps rooms, starts races on a shared clock, forwards hits and ranks results.
 //
-// Env: PORT (default 8787), ALLOWED_ORIGINS (comma list; empty = allow all).
+// Env: PORT (default 8787), ALLOWED_ORIGINS (comma list; empty = allow all),
+// ANNOUNCE=0 to stop announcing the server on the local network.
 import http from 'node:http';
 import os from 'node:os';
+import dgram from 'node:dgram';
 import { WebSocketServer } from 'ws';
 
 const PORT = Number(process.env.PORT) || 8787;
@@ -267,4 +269,29 @@ server.listen(PORT, () => {
   // The address players on the same Wi-Fi type into the game's Server box.
   const lan = Object.values(os.networkInterfaces()).flat().filter(a => a && a.family === 'IPv4' && !a.internal).map(a => a.address);
   for (const ip of lan) console.log(`  Same Wi-Fi: type ${ip}${PORT === 8787 ? '' : ':' + PORT} in the game's Server box`);
+  if (process.env.ANNOUNCE !== '0') announce();
 });
+
+// Broadcast a small "here I am" on UDP 8788 every second, so the Android app
+// on the same Wi-Fi fills in this server's address by itself.
+const ANNOUNCE_PORT = 8788;
+function broadcastAddresses() {
+  const out = new Set(['255.255.255.255']);
+  for (const a of Object.values(os.networkInterfaces()).flat()) {
+    if (!a || a.family !== 'IPv4' || a.internal || !a.netmask) continue;
+    const ip = a.address.split('.').map(Number), mask = a.netmask.split('.').map(Number);
+    out.add(ip.map((n, i) => (n | (~mask[i] & 255)) & 255).join('.'));
+  }
+  return [...out];
+}
+function announce() {
+  const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+  sock.on('error', err => { console.warn('Wi-Fi announce stopped:', err.message); sock.close(); });
+  sock.bind(() => {
+    sock.setBroadcast(true);
+    const msg = Buffer.from(JSON.stringify({ game: 'asphalt-brawl', port: PORT, name: os.hostname().slice(0, 32) }));
+    const tick = () => { for (const addr of broadcastAddresses()) sock.send(msg, ANNOUNCE_PORT, addr, () => {}); };
+    tick();
+    setInterval(tick, 1000).unref();
+  });
+}
