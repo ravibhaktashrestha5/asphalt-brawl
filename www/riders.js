@@ -21,7 +21,7 @@ const FIT = {
     elbowHint: new THREE.Vector3(1, -0.35, -0.25),
     kneeHint: new THREE.Vector3(0.35, 0.3, 1),
   },
-  // Sport Motorcycle (Hyper 1200): clip-ons, rider tucked forward
+  // Sport Motorcycle (Star 1110): clip-ons, rider tucked forward
   sport: {
     paint: 'Paint_Crimson',
     hips: new THREE.Vector3(0, 0.95, -0.3),
@@ -219,7 +219,7 @@ function attachAlong(bone, child, geo, mat, radius, inset = 0) {
 function std(color, o = {}) { return new THREE.MeshStandardMaterial(Object.assign({ color }, o)); }
 
 // What each garage bike looks like. tier 0 Street 250, 1 Sport 600,
-// 2 Tourer 900, 3 Hyper 1200. Only looks: speed comes from the game.
+// 2 Tourer 900, 3 Star 1110. Only looks: speed comes from the game.
 // The chase camera sees the back of the bike, so every tier also gets a rear
 // that tells it apart: a plate with its size, and its own tail details.
 const TIER = [

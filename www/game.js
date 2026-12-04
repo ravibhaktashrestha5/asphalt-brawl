@@ -20,7 +20,7 @@ const BIKES = [
   { name: 'Street 250', top: 1.00, acc: 1.00, cost: 0 },
   { name: 'Sport 600', top: 1.10, acc: 1.12, cost: 1500 },
   { name: 'Tourer 900', top: 1.20, acc: 1.24, cost: 3500 },
-  { name: 'Hyper 1200', top: 1.31, acc: 1.36, cost: 7000 },
+  { name: 'Star 1110', top: 1.31, acc: 1.36, cost: 7000 },
   { name: 'Supersport 1250RR', top: 1.42, acc: 1.48, cost: 12000 },
 ];
 const WEAPONS = {
