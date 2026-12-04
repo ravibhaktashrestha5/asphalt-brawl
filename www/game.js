@@ -1875,6 +1875,11 @@ function poseBike(e, isPlayer, dt = STEP) {
     const w = e.weapon || 'fists';
     for (const kind in u.weapons) for (const sd of ['L', 'R']) u.weapons[kind][sd].visible = swinging && k > 0.05 && kind === w && (sd === 'L' ? -1 : 1) === e.side;
     if (u.tail) u.tail.emissive.set(isPlayer && input.brake ? '#ff2010' : '#3a0000');
+    if (u.flat && u.flat.children.length) {
+      // road lights pull in a little while leaning into a turn, staying flat on the road
+      const k = 1 - Math.min(0.25, Math.abs(e.lean || 0) * 0.8);
+      u.flat.scale.set(k, 1, 0.92 + 0.08 * k);
+    }
     if (u.trails && u.trails.length) {
       // light trails stretch out behind the bike as it speeds up
       const len = clamp(e.speed / BASE_MAX - 0.15, 0, 1.2) * 3.4;

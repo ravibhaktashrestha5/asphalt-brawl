@@ -372,7 +372,7 @@ export function makeBikeGLB(look) {
   })();
   weapons.chain = mkWeapon(chainGeo, std('#b9bdc3', { roughness: 0.25, metalness: 1 }), 0.7);
 
-  const u = { glb: true, lean, model, rider, bones, fit, wheels, tail, light, weapons, armK: -1, armSide: 0, rest, hipsRest, free, pivot, mode: 'bike', trails };
+  const u = { glb: true, lean, model, rider, bones, fit, wheels, tail, light, weapons, armK: -1, armSide: 0, rest, hipsRest, free, pivot, mode: 'bike', trails, flat };
   g.userData = u;
   poseStatic(u);
   poseArms(u, 0, 0);
@@ -692,11 +692,14 @@ function addTierParts(model, tier, look, body) {
     }
   }
   if (tier.raceScreen) {
-    // tall smoked race screen, carrying on up and back from the stock one
-    const screen = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.15, 20, 1, true, -0.95, 1.9),
-      new THREE.MeshPhysicalMaterial({ color: '#2b313a', transparent: true, opacity: 0.7, roughness: 0.05, metalness: 0.3, clearcoat: 1, side: THREE.DoubleSide }));
-    screen.rotation.x = -0.95; screen.position.set(0, 1.04, 0.374);   // same lower edge, shorter so it clears the helmet screen.userData.own = true;
-    model.add(screen);
+    // a taller screen: the bike's own windscreen stretched up and back from its
+    // lower front edge, so it still meets the nose of the fairing naturally
+    body.traverse(o => {
+      if (!o.isMesh || o.material.name !== 'Screen') return;
+      const g = o.geometry.clone();
+      g.translate(0, -0.961, -0.744); g.scale(1.04, 1.32, 1.32); g.translate(0, 0.961, 0.744);
+      o.geometry = g; o.userData.own = true;
+    });
   }
   if (tier.aero) {
     // two carbon winglets per side, set flush onto the fairing
