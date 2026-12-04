@@ -329,6 +329,7 @@ export function makeBikeGLB(look) {
   const flat = new THREE.Group(); flat.rotation.y = Math.PI; g.add(flat);
   const grounded = []; model.traverse(o => { if (o.userData.ground) grounded.push(o); });
   for (const o of grounded) flat.add(o);
+  const trails = grounded.filter(o => o.userData.trail);           // the game stretches these with speed
 
   // leather sleeves over the T-shirt arms, gloves, full-face helmet
   for (const s of ['L', 'R']) {
@@ -371,7 +372,7 @@ export function makeBikeGLB(look) {
   })();
   weapons.chain = mkWeapon(chainGeo, std('#b9bdc3', { roughness: 0.25, metalness: 1 }), 0.7);
 
-  const u = { glb: true, lean, model, rider, bones, fit, wheels, tail, light, weapons, armK: -1, armSide: 0, rest, hipsRest, free, pivot, mode: 'bike' };
+  const u = { glb: true, lean, model, rider, bones, fit, wheels, tail, light, weapons, armK: -1, armSide: 0, rest, hipsRest, free, pivot, mode: 'bike', trails };
   g.userData = u;
   poseStatic(u);
   poseArms(u, 0, 0);
@@ -532,6 +533,22 @@ function railTex(color) {
   glowCache.set(key, t);
   return t;
 }
+// A light streak along the road, bright at its front end and fading away behind.
+function trailTex(color) {
+  const key = 'trail' + color;
+  if (glowCache.has(key)) return glowCache.get(key);
+  const c = document.createElement('canvas'); c.width = 64; c.height = 256;
+  const g = c.getContext('2d');
+  const across = g.createLinearGradient(0, 0, 64, 0);
+  across.addColorStop(0, 'rgba(0,0,0,0)'); across.addColorStop(0.42, color); across.addColorStop(0.5, '#ffffff'); across.addColorStop(0.58, color); across.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = across; g.fillRect(0, 0, 64, 256);
+  const along = g.createLinearGradient(0, 0, 0, 256);            // canvas bottom lies next to the bike, top at the far end
+  along.addColorStop(0, 'rgba(0,0,0,1)'); along.addColorStop(1, 'rgba(0,0,0,0)');
+  g.globalCompositeOperation = 'destination-out'; g.fillStyle = along; g.fillRect(0, 0, 64, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  glowCache.set(key, t);
+  return t;
+}
 function neonRails(model, color) {
   const glowMat = map => new THREE.MeshBasicMaterial({ map, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
   const flat = (w, d, mat, x, z) => {
@@ -541,7 +558,30 @@ function neonRails(model, color) {
     return m;
   };
   const rail = glowMat(railTex(color));
-  for (const x of [-0.52, 0.52]) flat(0.1, 1.0, rail, x, -0.08);
+  for (const x of [-0.52, 0.52]) {
+    const r = flat(0.1, 1.0, rail, x, -0.08);
+    // the rails breathe, slowly brighter and dimmer
+    r.onBeforeRender = () => { rail.opacity = 0.72 + 0.28 * Math.sin(performance.now() / 230); };
+    // light trails running back from the rails; the game sets their length from the speed
+    const geo = new THREE.PlaneGeometry(0.08, 1).rotateX(-Math.PI / 2).translate(0, 0, -0.5);
+    const tr = new THREE.Mesh(geo, glowMat(trailTex(color)));
+    tr.position.set(x, 0.021, -0.58); tr.scale.set(1, 1, 0.01); tr.visible = false;
+    tr.renderOrder = 3; tr.userData.own = true; tr.userData.ground = true; tr.userData.trail = true;
+    model.add(tr);
+  }
+}
+// Glowing arcs on both sides of each wheel; they turn with the wheel, so they streak.
+function wheelArcs(body, color) {
+  const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2.6 });
+  for (const name of ['Wheel_Front', 'Wheel_Rear']) {
+    const w = body.getObjectByName(name);
+    if (!w) continue;
+    for (const x of [-0.072, 0.072]) for (const a0 of [0, Math.PI]) {
+      const arc = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.009, 6, 20, Math.PI / 3).rotateZ(a0).rotateY(Math.PI / 2), mat);
+      arc.position.x = x; arc.userData.own = true;
+      w.add(arc);
+    }
+  }
 }
 function groundGlow(model, shape, color, w, d) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2),
@@ -640,6 +680,7 @@ function addTierParts(model, tier, look, body) {
     // between the wheels only: the wheelbase runs from about z -0.6 (rear) to +0.45 (front)
     groundGlow(model, 'oval', lightCol, 1.45, 1.0).position.z = -0.08;
     neonRails(model, lightCol);
+    wheelArcs(body, lightCol);
     if (fitsSuper) {
       const pipe = std('#2a2b2e', { metalness: 0.9, roughness: 0.25 });
       part(new THREE.CylinderGeometry(0.045, 0.05, 0.42, 14), pipe, 0.17, 0.28, -0.6, Math.PI / 2 + 0.15);

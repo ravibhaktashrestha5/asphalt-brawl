@@ -1875,6 +1875,11 @@ function poseBike(e, isPlayer, dt = STEP) {
     const w = e.weapon || 'fists';
     for (const kind in u.weapons) for (const sd of ['L', 'R']) u.weapons[kind][sd].visible = swinging && k > 0.05 && kind === w && (sd === 'L' ? -1 : 1) === e.side;
     if (u.tail) u.tail.emissive.set(isPlayer && input.brake ? '#ff2010' : '#3a0000');
+    if (u.trails && u.trails.length) {
+      // light trails stretch out behind the bike as it speeds up
+      const len = clamp(e.speed / BASE_MAX - 0.15, 0, 1.2) * 3.4;
+      for (const t of u.trails) { t.visible = len > 0.05; t.scale.z = Math.max(0.01, len); }
+    }
     if (u.light) { const on = (frame >> 3) % 2; u.light.color.set(on ? '#ff2b2b' : '#2b6bff'); u.light.emissive.set(on ? '#ff2b2b' : '#2b6bff'); }
     return;
   }
