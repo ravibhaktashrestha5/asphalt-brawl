@@ -227,8 +227,9 @@ const TIER = [
   { kind: 'superbike', plate: '600', fork: '#b9bdc3', caliper: '#c0392b', hub: '#b9bdc3', wheel: '#ecebe6', smoke: true, trim: '#f2f1ec' },
   { kind: 'touring', noPlate: true },
   { kind: 'sport', plate: '1200', wheel: '#c9a227', second: '#141517', gloss: true, wings: true, glow: true, fatRear: true },
-  // Supersport 1250RR: race-replica superbike with four stacked silencers
-  { kind: 'superbike', wheel: '#1b1c1f', trim: '#141517', fork: '#c9a227', caliper: '#ff3b1f', gloss: true, wings: true, quad: true, fatRear: true },
+  // Supersport 1250RR: the same real sport bike as the Hyper, in race-replica
+  // colours (your paint with white), black wheels and its own exhaust in titanium
+  { kind: 'sport', wheel: '#17181b', gloss: true, fatRear: true, exhaust: '#8e9299', smoke: true, underglow: '#ff2bd6', wheelLights: '#ff2bd6' },
 ];
 const plateCache = new Map();
 function plateTex(text, color) {
@@ -278,7 +279,8 @@ export function makeBikeGLB(look) {
       } else if (tier && m.name === 'Fork_Gold' && tier.fork) r = tint(m, tier.fork);
       else if (tier && m.name === 'Caliper_Gold' && tier.caliper) r = tint(m, tier.caliper);
       else if (tier && m.name === 'Rim_Gold' && tier.hub) r = tint(m, tier.hub);
-      else if (tier && tier.smoke && m.name === 'Glass') r = tint(m, '#2a2f36', { transparent: true, opacity: 0.85 });
+      else if (tier && tier.exhaust && m.name === 'Exhaust') r = tint(m, tier.exhaust, { metalness: 1, roughness: 0.18 });
+      else if (tier && tier.smoke && (m.name === 'Glass' || m.name === 'Screen')) r = tint(m, '#2a2f36', { transparent: true, opacity: 0.85 });
       swap.set(key, r);
       return r;
     };
@@ -422,17 +424,23 @@ function addTierParts(model, tier, look, body) {
     const duck = part(new THREE.BoxGeometry(0.24, 0.025, 0.17), std(look.bike, { roughness: 0.3, metalness: 0.3 }), 0, 0.97, -0.9, 0.45);
     duck.castShadow = true;
   }
-  if (tier.quad) {
-    // race-replica exhaust: four short titanium silencers side by side under the
-    // tail, ending just inside its edge, each with a dark carbon mouth
-    const ti = std('#9a9ca1', { metalness: 1, roughness: 0.22 }), mouth = std('#070707', { roughness: 0.9 });
-    const carbonRim = std('#141516', { metalness: 0.4, roughness: 0.35 });
-    for (const x of [-0.105, -0.036, 0.036, 0.105]) {
-      const y = 0.7 - Math.abs(x) * 0.35, len = 0.3, tilt = 0.16, r = 0.031;
-      part(new THREE.CylinderGeometry(r, r, len, 16), ti, x, y, -0.8, Math.PI / 2 + tilt);
-      const tz = -0.8 - Math.cos(tilt) * len / 2, ty = y + Math.sin(tilt) * len / 2;
-      part(new THREE.CylinderGeometry(r * 1.06, r * 1.06, 0.03, 16), carbonRim, x, ty, tz, Math.PI / 2 + tilt);
-      part(new THREE.CylinderGeometry(r * 0.75, r * 0.75, 0.032, 14), mouth, x, ty, tz, Math.PI / 2 + tilt).castShadow = false;
+  if (tier.underglow) {
+    // a wide glow under the engine plus a strip along each side of the belly
+    const neon = new THREE.MeshStandardMaterial({ color: tier.underglow, emissive: tier.underglow, emissiveIntensity: 2.6 });
+    part(new THREE.BoxGeometry(0.34, 0.012, 0.75), neon, 0, 0.15, 0.02).castShadow = false;
+    for (const x of [-0.2, 0.2]) part(new THREE.BoxGeometry(0.02, 0.012, 0.9), neon, x, 0.2, 0.0).castShadow = false;
+  }
+  if (tier.wheelLights) {
+    // LED rings on both sides of each wheel; they sit on the wheels, so they spin with them
+    const ring = new THREE.MeshStandardMaterial({ color: tier.wheelLights, emissive: tier.wheelLights, emissiveIntensity: 2.4 });
+    for (const name of ['Wheel_Front', 'Wheel_Rear']) {
+      const w = body.getObjectByName(name);
+      if (!w) continue;
+      for (const x of [-0.07, 0.07]) {
+        const r = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.006, 6, 40).rotateY(Math.PI / 2), ring);
+        r.position.x = x; r.userData.own = true;
+        w.add(r);
+      }
     }
   }
   if (tier.screen) {
