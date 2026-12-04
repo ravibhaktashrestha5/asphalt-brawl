@@ -292,7 +292,7 @@ export function makeBikeGLB(look) {
   model.add(bike);
   // The model's plate uses only part of its texture sheet: fit a Nepali plate
   // exactly into the area its UVs cover.
-  const plateTex = nepaliPlate('bike', undefined, true);
+  const plateTex = nepaliPlate(look.cop ? 'police' : 'bike', undefined, true);
   bike.traverse(o => {
     if (!o.isMesh || !o.material || o.material.name !== 'Plate' || !o.geometry.attributes.uv) return;
     const uv = o.geometry.attributes.uv;
@@ -304,15 +304,28 @@ export function makeBikeGLB(look) {
     o.material.map = t; o.material.needsUpdate = true;
   });
   if (tier) addTierParts(model, tier, look, bike);   // after the body is attached, so rays onto it line up
+  if (look.cop) {
+    // black seat and dark pinstripes on the white police bike
+    if (kind === 'cafe') bike.traverse(o => {
+      if (!o.isMesh) return;
+      const n = o.material.name;
+      if (n === 'Seat_Brown') o.material = tint(o.material, '#151515', { roughness: 0.6 });
+      else if (n === 'Paint_Gold' || n === 'Paint_Cream') o.material = tint(o.material, '#1d3f8f');
+    });
+    policeLivery(model, bike, kind);
+  }
   const wheels = ['Wheel_Front', 'Wheel_Rear'].map(n => { const w = bike.getObjectByName(n); return { o: w, rest: w.rotation.x }; });
   const stand = bike.getObjectByName('Side_Stand');
   if (stand) stand.visible = false;
   let light = null;
   if (look.cop) {
     light = std('#ff2b2b', { emissive: '#ff2b2b', emissiveIntensity: 1.5 });
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.07, 0.1), light);
-    bar.position.set(0, 1.07, -0.62);
-    model.add(bar);
+    if (kind === 'cafe') policeKit(model, light);
+    else if (kind === 'touring') policeTourer(model, light);
+    else {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.07, 0.1), light);
+      bar.position.set(0, 1.07, -0.62); model.add(bar);
+    }
   }
 
   // rider
@@ -474,6 +487,123 @@ function unicornTex(accent) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   glowCache.set(key, t);
   return t;
+}
+// Nepal traffic police markings: blue stripe and ट्राफिक प्रहरी on both sides.
+// Nepal traffic police fit-out on the classic standard bike: tall clear screen
+// with a red number label, chrome crash bars carrying round red lamps, a siren
+// speaker, and white side boxes on rails with red lamps at the back.
+// Model space: +z is the front, the headlight is about 0.85 m up at z 0.65.
+// Tourer 900 as a Nepal traffic police bike: its own screen, panniers and top
+// box stay; it gets a red number label on the screen, chrome crash bars with
+// round red lamps, a siren speaker, and red lamps on the top box.
+// Model space: +z is the front; screen 1.09-1.50 m up leaning back ~28 degrees,
+// headlight 0.9 m up at z 0.55-0.76, engine under the fairing.
+function policeTourer(model, light) {
+  const chrome = std('#d9dde2', { metalness: 1, roughness: 0.15 });
+  const dark = std('#1a1a1a', { roughness: 0.6 });
+  const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); model.add(m); return m; };
+  const tube = (pts, r) => add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), 24, r, 8), chrome, 0, 0, 0);
+  const label = add(new THREE.PlaneGeometry(0.28, 0.052), new THREE.MeshStandardMaterial({ map: policeLabelTex(), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }), 0, 1.4, 0.452);
+  label.rotation.x = -0.49;
+  for (const sx of [-1, 1]) {
+    // crash bar looping out round the front of the engine, under the fairing
+    tube([[sx * 0.18, 0.64, 0.22], [sx * 0.38, 0.62, 0.34], [sx * 0.43, 0.45, 0.38], [sx * 0.38, 0.26, 0.32], [sx * 0.18, 0.2, 0.18]], 0.017);
+    // round red lamp on top of the bar, chrome rim, facing forward
+    add(new THREE.CylinderGeometry(0.012, 0.012, 0.08, 6), chrome, sx * 0.4, 0.66, 0.36);
+    const rim = add(new THREE.CylinderGeometry(0.058, 0.058, 0.05, 20), chrome, sx * 0.4, 0.73, 0.37);
+    rim.rotation.x = Math.PI / 2;
+    const lens = add(new THREE.SphereGeometry(0.052, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), light, sx * 0.4, 0.73, 0.395);
+    lens.rotation.x = Math.PI / 2;
+    // red lamps on the top box
+    const rl = add(new THREE.CylinderGeometry(0.045, 0.045, 0.05, 16), light, sx * 0.13, 1.25, -1.0);
+  }
+  // siren speaker on the right crash bar, facing forward
+  const horn = add(new THREE.CylinderGeometry(0.065, 0.045, 0.08, 20, 1, true), chrome, -0.33, 0.4, 0.43);
+  horn.rotation.x = Math.PI / 2;
+  add(new THREE.CircleGeometry(0.058, 20), dark, -0.33, 0.4, 0.465);
+  add(new THREE.CylinderGeometry(0.02, 0.02, 0.025, 10), chrome, -0.33, 0.4, 0.47).rotation.x = Math.PI / 2;
+}
+let policeLabel = null;
+function policeLabelTex() {
+  if (policeLabel) return policeLabel;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 48;
+  const g = c.getContext('2d');
+  g.fillStyle = '#c8141c'; g.fillRect(0, 0, 256, 48);
+  g.fillStyle = '#fff'; g.font = '700 34px "Nirmala UI", "Noto Sans Devanagari", "Mangal", sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('नेपाल प्रहरी', 128, 26);
+  policeLabel = new THREE.CanvasTexture(c); policeLabel.colorSpace = THREE.SRGBColorSpace;
+  return policeLabel;
+}
+function policeKit(model, light) {
+  const chrome = std('#d9dde2', { metalness: 1, roughness: 0.15 });
+  const white = std('#f2f2ee', { roughness: 0.35, metalness: 0.1 });
+  const dark = std('#1a1a1a', { roughness: 0.6 });
+  const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); model.add(m); return m; };
+  const tube = (pts, r = 0.014) => add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), 24, r, 8), chrome, 0, 0, 0);
+  // tall windscreen, leaning back a little
+  const screen = add(new THREE.PlaneGeometry(0.46, 0.5), new THREE.MeshPhysicalMaterial({ color: '#d6e4f0', transparent: true, opacity: 0.42, roughness: 0.05, side: THREE.DoubleSide, depthWrite: false }), 0, 1.15, 0.5);
+  screen.rotation.x = -0.32;
+  const edge = new THREE.LineSegments(new THREE.EdgesGeometry(screen.geometry), new THREE.LineBasicMaterial({ color: '#2a2a2a' }));
+  screen.add(edge);
+  // red number label across the top of the screen
+  const c = document.createElement('canvas'); c.width = 256; c.height = 48;
+  const g = c.getContext('2d');
+  g.fillStyle = '#c8141c'; g.fillRect(0, 0, 256, 48);
+  g.fillStyle = '#fff'; g.font = '700 34px "Nirmala UI", "Noto Sans Devanagari", "Mangal", sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('नेपाल प्रहरी', 128, 26);
+  const lt = new THREE.CanvasTexture(c); lt.colorSpace = THREE.SRGBColorSpace;
+  const label = add(new THREE.PlaneGeometry(0.3, 0.056), new THREE.MeshStandardMaterial({ map: lt, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }), 0, 1.31, 0.455);
+  label.rotation.x = -0.32;
+  for (const sx of [-1, 1]) tube([[sx * 0.16, 0.92, 0.42], [sx * 0.17, 0.86, 0.5], [sx * 0.12, 0.84, 0.56]], 0.009);   // screen stays down to the headlight
+  for (const sx of [-1, 1]) {
+    // front crash bar: a loop out from the frame round the front of the engine
+    tube([[sx * 0.1, 0.74, 0.22], [sx * 0.28, 0.72, 0.3], [sx * 0.32, 0.5, 0.33], [sx * 0.27, 0.28, 0.26], [sx * 0.12, 0.22, 0.16]], 0.016);
+    // round red lamp on the bar, chrome rim
+    const rim = add(new THREE.CylinderGeometry(0.055, 0.055, 0.05, 20), chrome, sx * 0.3, 0.78, 0.33);
+    rim.rotation.x = Math.PI / 2;
+    const lens = add(new THREE.SphereGeometry(0.05, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), light, sx * 0.3, 0.78, 0.355);
+    lens.rotation.x = Math.PI / 2;
+    add(new THREE.CylinderGeometry(0.01, 0.01, 0.07, 6), chrome, sx * 0.3, 0.73, 0.32);   // stalk onto the bar
+    // white side box on a chrome rail, red lamp at its back
+    const boxX = sx * 0.29;
+    const box = add(new THREE.BoxGeometry(0.17, 0.27, 0.42), white, boxX, 0.66, -0.58);
+    add(new THREE.BoxGeometry(0.175, 0.02, 0.425), dark, boxX, 0.71, -0.58);            // lid seam
+    add(new THREE.BoxGeometry(0.03, 0.04, 0.08), chrome, boxX + sx * 0.087, 0.62, -0.5);  // latch
+    tube([[sx * 0.14, 0.5, -0.3], [sx * 0.39, 0.5, -0.32], [sx * 0.39, 0.5, -0.84], [sx * 0.14, 0.52, -0.86]], 0.012);
+    const rl = add(new THREE.CylinderGeometry(0.04, 0.04, 0.04, 16), light, boxX, 0.83, -0.72);
+    rl.scale.y = 0.8;
+  }
+  // siren speaker on the right of the engine, facing forward
+  const horn = add(new THREE.CylinderGeometry(0.065, 0.045, 0.07, 20, 1, true), chrome, -0.2, 0.47, 0.36);
+  horn.rotation.x = Math.PI / 2; horn.material = chrome;
+  const cone = add(new THREE.CircleGeometry(0.058, 20), dark, -0.2, 0.47, 0.385);
+  add(new THREE.CylinderGeometry(0.02, 0.02, 0.025, 10), chrome, -0.2, 0.47, 0.39).rotation.x = Math.PI / 2;
+  return { screen, cone };
+}
+function policeLivery(model, body, kind) {
+  const key = 'police-livery';
+  let tex = glowCache.get(key);
+  if (!tex) {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = '#1d3f8f'; g.fillRect(0, 86, 512, 18);
+    g.fillStyle = '#c8141c'; g.fillRect(0, 106, 512, 8);
+    g.fillStyle = '#1d3f8f'; g.font = '800 62px "Nirmala UI", "Noto Sans Devanagari", "Mangal", sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('ट्राफिक प्रहरी', 256, 44);
+    tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    glowCache.set(key, tex);
+  }
+  // no racing numbers on a police bike
+  body.traverse(o => { if (o.isMesh && o.material.name === 'Decal') o.visible = false; });
+  const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.4, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4 });
+  for (const side of [-1, 1]) {
+    // on the side fairing, below and ahead of the rider's knee
+    const p = kind === 'cafe' ? sideSurface(model, body, side, 0.8, 0.02) : sideSurface(model, body, side, 0.68, -0.72);   // on the tank, or the flat side of the pannier
+    if (!p) continue;
+    const d = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.085), mat);
+    d.position.set(p.x + side * 0.006, p.y, p.z); d.rotation.y = side * Math.PI / 2;
+    model.add(d);                                                    // text, so never mirrored
+  }
 }
 // Model name in slanted racing letters with an accent slash, on a clear background.
 function decalTex(text, accent) {

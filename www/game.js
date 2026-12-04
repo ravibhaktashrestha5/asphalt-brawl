@@ -82,7 +82,9 @@ const MP_LOOKS = [
   { jacket: '#4a5a6a', helmet: '#9be15d', bike: '#2c3742', pants: '#222222' },
   { jacket: '#d8d8d8', helmet: '#c0392b', bike: '#b8b8b8', pants: '#2c3e50', variant: 'cafe' },
 ];
-const COP_LOOK = { name: 'Traffic Police', jacket: '#1d3f8f', helmet: '#f4f4f4', bike: '#f4f4f4', pants: '#1a2a55', cop: true };
+// Nepal traffic police: white uniform, black helmet, a classic white standard
+// Tourer 900 fitted out with crash bars, red lamps and a siren
+const COP_LOOK = { name: 'Traffic Police', jacket: '#eeeee8', helmet: '#141414', helmetA: '#f2f2f2', helmetB: '#141414', bike: '#f4f4f4', pants: '#1a2a55', cop: true, tier: 2 };
 const FLAG_COLS = ['#1f5fd1', '#f4f4f4', '#d6262b', '#1f9d4c', '#f6c623'];
 
 // Roads of Nepal. Point-to-point runs.
@@ -371,7 +373,7 @@ const truckRearTex = col => tex('truck' + col, () => canvasTex(256, 256, (g, w, 
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = '900 44px Arial'; g.fillStyle = '#b3261e'; g.fillText('HORN', w / 2, 88);
   g.fillStyle = '#1f5fd1'; g.fillText('PLEASE', w / 2, 138);
-  g.font = '900 22px Arial'; g.fillStyle = '#1f9d4c'; g.fillText('USE DIPPER AT NIGHT', w / 2, 186);
+  g.font = '900 17px Arial'; g.fillStyle = '#1f9d4c'; g.fillText('USE DIPPER AT NIGHT', w / 2, 186);
   g.fillStyle = '#e74c3c'; g.beginPath(); g.arc(50, 215, 12, 0, 7); g.fill(); g.beginPath(); g.arc(w - 50, 215, 12, 0, 7); g.fill();
   speckle(g, w, h, 1500, ['#5a4a3a'], 1, 3, 0.25);
 }, { repeat: false }));
@@ -941,7 +943,7 @@ function makeTraffic(c) {
   if (c.model === 'boxtruck') {
     // Painted Nepali truck rear: HORN PLEASE art and bunting.
     const art = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 2.15), new THREE.MeshLambertMaterial({ map: truckRearTex(c.color) }));
-    art.position.set(0, 2.27, -3.485); art.rotation.y = Math.PI; m.add(art);
+    art.position.set(0, 2.27, -3.53); art.rotation.y = Math.PI; m.add(art);   // just outside the door handles
     for (let i = 0; i < 9; i++) {
       const f = new THREE.Mesh(G.boxC, lam(FLAG_COLS[i % 5]));
       f.position.set(-1.0 + i * 0.25, 3.28, 1.17); f.scale.set(0.2, 0.18, 0.02); m.add(f);
@@ -1063,6 +1065,7 @@ function spawnActors() {
   player.mesh = mk(playerLook()); actors.add(player.mesh);
   for (const r of rivals) { r.mesh = mk(r); actors.add(r.mesh); }
   cop.mesh = mk(COP_LOOK); cop.mesh.visible = false; actors.add(cop.mesh);
+  if (modelsReady() && !bikeLoaded(tierKind(COP_LOOK.tier))) ensureBike(tierKind(COP_LOOK.tier)).then(ok => { if (ok) refreshCopBike(); });
   for (const c of cars) { c.mesh = makeTraffic(c); actors.add(c.mesh); }
   for (const q of peds) { q.mesh = modelsReady() ? makePedestrian(q.look) : null; if (q.mesh) actors.add(q.mesh); }
 }
@@ -1293,10 +1296,10 @@ function spawnCars() {
       cars.some(o => o.on === on && Math.abs(o.x - x) < LANE_W && Math.abs(wrapDz(d, o.d)) * MZ < f + b + o.f + o.b + 12)));
     cars.push({
       d, on, kind, model, seed: i, f, b, w, tx: x,
-      color2: kind === 'truck' ? '#efe4c8' : kind === 'bus' ? '#f2efe6' : null,
+      color2: kind === 'truck' ? '#efe4c8' : kind === 'bus' ? (R() < 0.5 ? '#f6c623' : '#f2e6c8') : null,
       x,
       speed: (on ? -1 : 1) * BASE_MAX * (kind === 'car' ? 0.3 + R() * 0.2 : kind === 'tractor' ? 0.12 + R() * 0.05 : 0.22 + R() * 0.12),
-      color: kind === 'truck' ? truckPaint[(R() * truckPaint.length) | 0] : kind === 'bus' ? (R() < 0.5 ? '#2d6cdf' : '#d9472b') : kind === 'tractor' ? (R() < 0.5 ? '#c0392b' : '#1f6f4a') : model === 'taxi' ? '#e8e8e2' : palette[(R() * palette.length) | 0],
+      color: kind === 'truck' ? truckPaint[(R() * truckPaint.length) | 0] : kind === 'bus' ? ['#c0392b', '#1f5fd1', '#1e8449', '#e67e22', '#7d3c98'][(R() * 5) | 0] : kind === 'tractor' ? (R() < 0.5 ? '#c0392b' : '#1f6f4a') : model === 'taxi' ? '#e8e8e2' : palette[(R() * palette.length) | 0],
       hw: big ? 0.19 : 0.15,
     });
   }
@@ -1936,8 +1939,8 @@ function sync3D(dt) {
 
   if (state === 'cut' || (state === 'results' && cut.last)) cutCamera(dt);
   if (window.__abCam && p.mesh) { // debug orbit camera for model checks
-    const c = window.__abCam, v = p.mesh.localToWorld(new THREE.Vector3(c.x, c.y, c.z));
-    camera.position.copy(v); camera.lookAt(p.mesh.localToWorld(new THREE.Vector3(0, c.ly || 0.9, 0)));
+    const c = window.__abCam, ref = c.target || p.mesh, v = ref.localToWorld(new THREE.Vector3(c.x, c.y, c.z));   // target: any object to inspect
+    camera.position.copy(v); camera.lookAt(ref.localToWorld(new THREE.Vector3(0, c.ly || 0.9, 0)));
   }
   sky.position.copy(camera.position);
   mountains.position.set(camera.position.x, groundY, camera.position.z);
@@ -2229,6 +2232,14 @@ function refreshPlayerBike() {
   actors.remove(player.mesh);
   player.mesh = makeBikeGLB(playerLook());
   actors.add(player.mesh);
+}
+// The police tourer loads on demand: swap it in once it arrives.
+function refreshCopBike() {
+  if (!cop.mesh || !cop.mesh.parent || !modelsReady()) return;
+  const old = cop.mesh, parent = old.parent;
+  cop.mesh = makeBikeGLB(COP_LOOK);
+  cop.mesh.visible = old.visible; cop.mesh.position.copy(old.position); cop.mesh.quaternion.copy(old.quaternion);
+  parent.remove(old); parent.add(cop.mesh);
 }
 function refreshGarage() {
   refreshMenu();

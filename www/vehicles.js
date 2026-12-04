@@ -111,11 +111,132 @@ const _q = new THREE.Quaternion(), _x = new THREE.Vector3(1, 0, 0);
 // Nepali number plates front and back, found on the bodywork with a ray from
 // ahead and from behind so they sit flush on the bumpers.
 const _pr = new THREE.Raycaster(), _po = new THREE.Vector3(), _pd = new THREE.Vector3();
+// Surface point on the vehicle along a ray, in the vehicle's own space.
+function surfaceHit(inner, from, dir) {
+  inner.updateMatrixWorld(true);
+  _po.copy(from).applyMatrix4(inner.matrixWorld);
+  _pr.set(_po, _pd.copy(dir).transformDirection(inner.matrixWorld));
+  const hit = _pr.intersectObject(inner, true)[0];
+  return hit ? inner.worldToLocal(hit.point.clone()) : null;
+}
+const FONT = '"Nirmala UI", "Noto Sans Devanagari", "Mangal", sans-serif';
+const texCache = new Map();
+function canvasTex(key, w, h, draw) {
+  if (texCache.has(key)) return texCache.get(key);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  texCache.set(key, t);
+  return t;
+}
+const ROUTES = ['काठमाडौं - पोखरा', 'काठमाडौं - चितवन', 'इलाम - काँकडभिट्टा', 'पोखरा - जोमसोम', 'बुटवल - काठमाडौं', 'धरान - काठमाडौं'];
+// Long-route Nepali bus: patterned bands along the sides, a destination board,
+// painted rear and a row of tassels over the windscreen.
+function nepaliBus(inner, c) {
+  const flat = (w, h, tex, pos, ry) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, transparent: true, polygonOffset: true, polygonOffsetFactor: -4 }));
+    m.position.copy(pos); m.rotation.y = ry; inner.add(m);
+    return m;
+  };
+  // zig-zag and diamond bands in bright colours
+  const band = canvasTex('busband', 1024, 64, (g, w, h) => {
+    const cols = ['#e53935', '#fdd835', '#43a047', '#1e88e5', '#ffffff', '#fb8c00'];
+    g.fillStyle = '#1a1a1a'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 64; i++) {
+      g.fillStyle = cols[i % cols.length];
+      const x = i * 16;
+      g.beginPath(); g.moveTo(x, h / 2); g.lineTo(x + 8, 6); g.lineTo(x + 16, h / 2); g.lineTo(x + 8, h - 6); g.closePath(); g.fill();
+    }
+    g.fillStyle = '#fdd835'; g.fillRect(0, 0, w, 4); g.fillRect(0, h - 4, w, 4);
+  });
+  for (const side of [-1, 1]) {                             // above the wheels (they reach about 1 m)
+    const p = surfaceHit(inner, new THREE.Vector3(side * 4, 1.18, 0), new THREE.Vector3(-side, 0, 0));
+    if (p) flat(9.8, 0.24, band, new THREE.Vector3(p.x + side * 0.012, 1.18, 0), side * Math.PI / 2);
+  }
+  // destination board over the windscreen
+  const route = ROUTES[(c.seed || 0) % ROUTES.length];
+  const board = canvasTex('route' + route, 512, 96, (g, w, h) => {
+    g.fillStyle = '#b71c1c'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#fdd835'; g.lineWidth = 6; g.strokeRect(3, 3, w - 6, h - 6);
+    g.fillStyle = '#ffffff'; g.font = '700 52px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(route, w / 2, h / 2 + 2);
+  });
+  flat(2.0, 0.34, board, new THREE.Vector3(0, 2.9, 5.452), 0);   // covers the model's sign panel
+  // painted rear: Horn Please and Safe journey
+  const rearArt = canvasTex('busrear', 512, 192, (g, w, h) => {
+    g.fillStyle = '#fdd835'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#c62828'; g.fillRect(0, 0, w, 14); g.fillRect(0, h - 14, w, 14);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#c62828'; g.font = '800 70px ' + FONT; g.fillText('हर्न प्लिज', w / 2, 70);
+    g.fillStyle = '#1565c0'; g.font = '700 44px ' + FONT; g.fillText('शुभ यात्रा', w / 2, 140);
+  });
+  // The model's rear glass is as big as the windscreen. Panel most of it over
+  // in the body colour, leaving a small rear window at the top, so the back
+  // reads differently from the front. The glass slopes (z -5.45 at 1.2 m to
+  // -5.33 at 3.0 m), so the panel leans with it.
+  const rear = new THREE.Group();
+  rear.position.set(0, 1.2, -5.47); rear.rotation.set(0.0666, Math.PI, 0, 'YXZ');
+  inner.add(rear);
+  const outline = new THREE.Shape();
+  outline.moveTo(-1.25, -0.14); outline.lineTo(1.25, -0.14); outline.lineTo(1.25, 1.96); outline.lineTo(-1.25, 1.96); outline.closePath();
+  const win = new THREE.Path();
+  win.moveTo(-0.7, 1.42); win.lineTo(0.7, 1.42); win.lineTo(0.7, 1.84); win.lineTo(-0.7, 1.84); win.closePath();
+  outline.holes.push(win);
+  const panel = new THREE.Mesh(new THREE.ShapeGeometry(outline),
+    new THREE.MeshStandardMaterial({ color: c.color2 || '#f2e6c8', roughness: 0.5, metalness: 0.2, polygonOffset: true, polygonOffsetFactor: -2 }));
+  rear.add(panel);
+  const art = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.64),
+    new THREE.MeshStandardMaterial({ map: rearArt, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -4 }));
+  art.position.set(0, 0.95, 0.012); rear.add(art);
+  // ladder up the back to the roof rack, on the right-hand corner and inside
+  // the body's edge (the upper body is 1.22 m either side of centre)
+  const steel = new THREE.MeshStandardMaterial({ color: '#b9bdc3', metalness: 0.8, roughness: 0.35 });
+  const lx = -1.02;                                   // rear group is turned round: -x here is the bus's +x side
+  for (const x of [lx - 0.14, lx + 0.14]) {
+    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 2.2, 8), steel);
+    rail.position.set(x, 1.0, 0.09); rear.add(rail);
+    for (const y of [0.05, 1.95]) {                   // standoff brackets into the body
+      const br = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.09, 6), steel);
+      br.rotation.x = Math.PI / 2; br.position.set(x, y, 0.045); rear.add(br);
+    }
+  }
+  for (let i = 0; i < 7; i++) {
+    const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.28, 6), steel);
+    rung.rotation.z = Math.PI / 2; rung.position.set(lx, 0.05 + i * 0.3, 0.09); rear.add(rung);
+  }
+  // tassels hanging over the windscreen
+  const tasselCols = ['#e53935', '#fdd835', '#43a047', '#1e88e5', '#fb8c00'];
+  const tg = new THREE.ConeGeometry(0.035, 0.14, 6);
+  const top = surfaceHit(inner, new THREE.Vector3(0, 2.78, 12), new THREE.Vector3(0, 0, -1));
+  if (top) for (let i = 0; i < 13; i++) {
+    const t = new THREE.Mesh(tg, new THREE.MeshLambertMaterial({ color: tasselCols[i % tasselCols.length] }));
+    t.position.set(-1.08 + i * 0.18, 2.74, top.z + 0.04); t.rotation.x = Math.PI;   // point down
+    inner.add(t);
+  }
+}
+// Each model's plate holder: centre height, front and rear end, holder width.
+const HOLDER = {
+  hatchback: [0.443, 2.067, 2.067, 0.46], sedan: [0.453, 2.392, 2.392, 0.46], taxi: [0.453, 2.392, 2.392, 0.46],
+  suv: [0.654, 2.417, 2.417, 0.46], pickup: [0.694, 2.692, 2.665, 0.46], van: [0.569, 2.742, 2.715, 0.46],
+  boxtruck: [0.665, 3.525, 3.48, 0.44], bus: [0.54, 5.562, 5.562, 0.48],
+};
 function addPlates(inner, c) {
   const kind = c.model === 'taxi' ? 'taxi' : c.model === 'bus' ? 'bus' : c.model === 'boxtruck' ? 'truck' : c.model === 'tractor' ? 'tractor' : 'car';
   const big = kind === 'bus' || kind === 'truck';
   const h = big ? 0.75 : kind === 'tractor' ? 0.9 : 0.5, w = big ? 0.5 : 0.36;
   const mat = new THREE.MeshStandardMaterial({ map: nepaliPlate(kind, (c.seed || 0) + 11), roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -4 });
+  const hold = HOLDER[c.model];
+  if (hold) {
+    // on the holder, a few millimetres proud of it so it is never buried
+    const [y, zf, zr, hw] = hold, pw = hw * 0.96, ph = pw * 0.53;
+    for (const dir of [1, -1]) {
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), mat);
+      plate.position.set(0, y, dir > 0 ? zf + 0.008 : -zr - 0.008);
+      if (dir < 0) plate.rotation.y = Math.PI;
+      inner.add(plate);
+    }
+    return;
+  }
   inner.updateMatrixWorld(true);
   for (const dir of [1, -1]) {                               // +1: the front (model +z), -1: the back
     _po.set(0, h, dir * 14).applyMatrix4(inner.matrixWorld);
@@ -154,6 +275,7 @@ export function makeVehicleGLB(c) {
   addModel(c.model, 0);
   if (c.model === 'tractor') addModel('trailer', -5.45);   // hitched behind
   addPlates(inner, c);
+  if (c.model === 'bus') nepaliBus(inner, c);
   let spin = 0;
   outer.userData = {
     glb: true, model: inner,
