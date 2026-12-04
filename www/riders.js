@@ -641,7 +641,8 @@ function wheelArcs(body, color, count = 2, radius = 0.2) {
   for (const name of ['Wheel_Front', 'Wheel_Rear']) {
     const w = body.getObjectByName(name);
     if (!w) continue;
-    for (const x of [-0.072, 0.072]) for (let i = 0; i < count; i++) {
+    const off = name === 'Wheel_Rear' ? 0.097 : 0.072;
+    for (const x of [-off, off]) for (let i = 0; i < count; i++) {
       const a0 = i * Math.PI * 2 / count;
       const arc = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.009, 6, 20, Math.PI / (count + 1)).rotateZ(a0).rotateY(Math.PI / 2), mat);
       arc.position.x = x; arc.userData.own = true;
@@ -796,7 +797,8 @@ function addTierParts(model, tier, look, body) {
     for (const name of ['Wheel_Front', 'Wheel_Rear']) {
       const w = body.getObjectByName(name);
       if (!w) continue;
-      for (const x of [-0.07, 0.07]) {
+      const off = name === 'Wheel_Rear' ? 0.095 : 0.07;              // the rear rim is wider: sit outside it
+      for (const x of [-off, off]) {
         const r = new THREE.Mesh(new THREE.TorusGeometry(0.212, 0.0055, 6, 48).rotateY(Math.PI / 2), ring);
         r.position.x = x; r.userData.own = true;
         w.add(r);
