@@ -228,7 +228,7 @@ const TIER = [
   { kind: 'touring', noPlate: true },
   { kind: 'sport', plate: '1200', wheel: '#c9a227', second: '#141517', gloss: true, wings: true, glow: true, fatRear: true },
   // Supersport 1250RR: race-replica superbike with four stacked silencers
-  { kind: 'superbike', plate: '1250', plateY: 0.5, plateZ: -1.12, sharpTail: true, wheel: '#1b1c1f', trim: '#141517', fork: '#c9a227', caliper: '#ff3b1f', gloss: true, wings: true, quad: true, fatRear: true },
+  { kind: 'superbike', wheel: '#1b1c1f', trim: '#141517', fork: '#c9a227', caliper: '#ff3b1f', gloss: true, wings: true, quad: true, fatRear: true },
 ];
 const plateCache = new Map();
 function plateTex(text, color) {
@@ -417,47 +417,22 @@ function addTierParts(model, tier, look, body) {
   const part = (geo, mat, x, y, z, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true; m.userData.own = true; model.add(m); return m; };
   const back = { cafe: -1.02, superbike: -1.0, sport: -0.94, touring: -1.22 }[tier.kind];   // just behind the tail
   const fitsSuper = tier.kind === 'superbike';
-  // rear number plate with the bike's size, readable from the chase camera
-  const plate = tier.noPlate ? null : part(new THREE.PlaneGeometry(0.24, 0.135), new THREE.MeshStandardMaterial({ map: plateTex(tier.plate, look.bike), roughness: 0.6 }), 0, tier.plateY || (tier.kind === 'cafe' ? 0.6 : 0.64), tier.plateZ || back, 0.25);
-  if (plate) { plate.rotation.y = Math.PI; plate.castShadow = false; }
-  if (tier.plateY) {
-    // supersport tail tidy: the plate hangs low on a slim arm behind the wheel
-    part(new THREE.BoxGeometry(0.025, 0.36, 0.025), std('#151617', { roughness: 0.5 }), 0, 0.67, -1.05, -0.5);
-  }
-  if (tier.sharpTail) {
-    // a sharp, upswept tail cowl in the bike's paint, wedge-shaped and tapering to the tip
-    const g = new THREE.BoxGeometry(1, 1, 1), p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const tip = p.getZ(i) < 0, top = p.getY(i) > 0;
-      const z = tip ? -1.1 : -0.6, half = tip ? 0.055 : 0.115;
-      const y = top ? (tip ? 1.06 : 0.94) : (tip ? 0.97 : 0.86);
-      p.setXYZ(i, Math.sign(p.getX(i)) * half, y, z);
-    }
-    g.computeVertexNormals();
-    part(g, std(look.bike, { metalness: 0.6, roughness: 0.18 }), 0, 0, 0);
-    // twin LED slits in a V on the tail tip
-    const led = new THREE.MeshStandardMaterial({ color: '#ff2a1a', emissive: '#ff1a0a', emissiveIntensity: 3 });
-    for (const sx of [-1, 1]) {
-      const slit = part(new THREE.BoxGeometry(0.06, 0.012, 0.012), led, sx * 0.03, 1.0, -1.106);
-      slit.rotation.z = sx * -0.38; slit.castShadow = false;
-    }
-  }
   if (tier.ducktail) {
     // raised tail spoiler in the bike's colour
     const duck = part(new THREE.BoxGeometry(0.24, 0.025, 0.17), std(look.bike, { roughness: 0.3, metalness: 0.3 }), 0, 0.97, -0.9, 0.45);
     duck.castShadow = true;
   }
   if (tier.quad) {
-    // four titanium silencers, two stacked on each side under the tail, with glowing tips
-    const ti = std('#8d8f94', { metalness: 1, roughness: 0.22 }), carbonTip = std('#121314', { metalness: 0.4, roughness: 0.35 });
-    const fire = std('#070707', { roughness: 0.9 });       // dark exhaust mouths, not lights
-    for (const sx of [-1, 1]) for (const [y, r, len, off] of [[0.5, 0.05, 0.42, 0.17], [0.63, 0.042, 0.36, 0.2]]) {
-      const tilt = 0.32;                                     // cans rise towards the tail
-      const can = part(new THREE.CylinderGeometry(r, r * 1.08, len, 18), ti, sx * off, y, -0.62, Math.PI / 2 + tilt);
-      can.rotation.z = sx * 0.06;
-      const tz = -0.62 - Math.cos(tilt) * len / 2, ty = y + Math.sin(tilt) * len / 2;
-      part(new THREE.CylinderGeometry(r * 1.02, r * 1.02, 0.05, 18), carbonTip, sx * off, ty, tz, Math.PI / 2 + tilt);
-      part(new THREE.CylinderGeometry(r * 0.55, r * 0.55, 0.012, 16), fire, sx * off, ty + Math.sin(tilt) * 0.026, tz - Math.cos(tilt) * 0.026, Math.PI / 2 + tilt).castShadow = false;
+    // race-replica exhaust: four short titanium silencers side by side under the
+    // tail, ending just inside its edge, each with a dark carbon mouth
+    const ti = std('#9a9ca1', { metalness: 1, roughness: 0.22 }), mouth = std('#070707', { roughness: 0.9 });
+    const carbonRim = std('#141516', { metalness: 0.4, roughness: 0.35 });
+    for (const x of [-0.105, -0.036, 0.036, 0.105]) {
+      const y = 0.7 - Math.abs(x) * 0.35, len = 0.3, tilt = 0.16, r = 0.031;
+      part(new THREE.CylinderGeometry(r, r, len, 16), ti, x, y, -0.8, Math.PI / 2 + tilt);
+      const tz = -0.8 - Math.cos(tilt) * len / 2, ty = y + Math.sin(tilt) * len / 2;
+      part(new THREE.CylinderGeometry(r * 1.06, r * 1.06, 0.03, 16), carbonRim, x, ty, tz, Math.PI / 2 + tilt);
+      part(new THREE.CylinderGeometry(r * 0.75, r * 0.75, 0.032, 14), mouth, x, ty, tz, Math.PI / 2 + tilt).castShadow = false;
     }
   }
   if (tier.screen) {

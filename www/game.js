@@ -1219,7 +1219,13 @@ function cutCamera() {
   if (!kind) return;
   cut.last = kind;
   const t = cut.kind ? cut.t : CUT_LEN[kind];
-  if (kind === 'busted') {
+  if (kind === 'win') {
+    trackPos(p.d, p.x, _a);
+    const a = -_a.h - Math.PI / 2 + 0.7 - t * 0.35, r = 5.5;
+    trackPos(p.d + SEG * 4, p.x, _b);
+    camera.position.set(_a.x + Math.sin(a) * r, _a.y + 1.6, _a.z - Math.cos(a) * r);
+    camera.lookAt(_a.x, _a.y + 1.0, _a.z);
+  } else if (kind === 'busted') {
     trackPos(p.d + SEG * 0.3, p.x + 0.15, _a);
     const a = 0.9 + t * 0.45, r = 6.5;
     camera.position.set(_a.x + Math.cos(a - _a.h) * r, _a.y + 2.4, _a.z + Math.sin(a - _a.h) * r);
@@ -1583,7 +1589,7 @@ function updateRivals(dt) {
     r.d += r.speed * dt;
     enemySwing(r, dt);
     if (hitByCar(r)) knockDown(r, false);
-    if (r.finished === null && r.d >= finishD) r.finished = raceTime;
+    if (r.finished === null && r.d >= finishD) r.finished = raceTime + (state === 'cut' ? cut.t : 0);   // the race clock pauses during a scene
   }
 }
 function updateCop(dt) {
@@ -1616,19 +1622,28 @@ function updateCop(dt) {
 // A few seconds of drama before the results: the police make you stand with
 // your hands up while the camera circles, or the camera rises over your body.
 const cut = { kind: null, t: 0 };
-const CUT_LEN = { busted: 3.8, wasted: 3.6 };
+const CUT_LEN = { busted: 3.8, wasted: 3.6, win: 4.4 };
+const confetti = [];
 function startCut(kind) {
   if (state !== 'race') return;
   cut.kind = kind; cut.t = 0; state = 'cut';
   input.left = input.right = input.gas = input.brake = false;
   Snd.engine(0, false);
-  if (kind === 'busted') Snd.siren(); else { Snd.crash(); Snd.tone(55, 1.6, 0.25, 'sawtooth'); }
+  if (kind === 'busted') Snd.siren();
+  else if (kind === 'win') {
+    // victory jingle and a burst of confetti
+    [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => Snd.tone(f, i === 3 ? 0.6 : 0.18, 0.12, 'square'), i * 160));
+    confetti.length = 0;
+    const cols = ['#ffc83d', '#ff6a1a', '#55d17a', '#3b82ff', '#ff3b8a', '#f6efe6'];
+    for (let i = 0; i < 160; i++) confetti.push({ x: Math.random(), y: -Math.random() * 0.6, vx: (Math.random() - 0.5) * 0.15, vy: 0.18 + Math.random() * 0.25, r: Math.random() * 6, vr: (Math.random() - 0.5) * 8, c: cols[i % cols.length], w: 6 + Math.random() * 6 });
+  } else { Snd.crash(); Snd.tone(55, 1.6, 0.25, 'sawtooth'); }
 }
 function updateCut(dt) {
   cut.t += dt;
   const p = player;
-  p.speed = Math.max(0, p.speed - BASE_MAX * 2 * dt);
+  p.speed = Math.max(0, p.speed - BASE_MAX * (cut.kind === 'win' ? 0.35 : 2) * dt);
   p.d += p.speed * dt;
+  if (cut.kind === 'win') for (const c of confetti) { c.x += c.vx * dt; c.y += c.vy * dt; c.r += c.vr * dt; }
   if (cut.kind === 'busted') {
     // the officer pulls up alongside and stops
     cop.speed = 0; cop.down = 0;
@@ -1641,7 +1656,7 @@ function updateCut(dt) {
   const g = document.getElementById('game');
   if (cut.kind === 'wasted') g.style.filter = `grayscale(${Math.min(1, cut.t / 1.6).toFixed(2)})`;
   if (cut.t >= CUT_LEN[cut.kind]) {
-    const kind = cut.kind === 'busted' ? 'busted' : 'wrecked';
+    const kind = cut.kind === 'busted' ? 'busted' : cut.kind === 'win' ? 'finished' : 'wrecked';
     cut.kind = null; state = 'race';
     endRace(kind);
   }
@@ -1694,7 +1709,10 @@ function update(dt) {
   updateCop(dt);
   if (state !== 'race') return;
   Snd.engine(player.speed / player.max, player.crash <= 0);
-  if (player.d >= finishD) endRace('finished');
+  if (player.d >= finishD) {
+    const first = standings().findIndex(r => r.me) === 0;
+    if (first && !mp.active) startCut('win'); else endRace('finished');
+  }
 }
 
 // ---------- results ----------
@@ -1841,13 +1859,19 @@ function poseBike(e, isPlayer, dt = STEP) {
   if (u.glb && cutPose(e, u)) return;
   if (u.glb && updateFall(e, u, dt)) return;
   if (down) { u.lean.rotation.set(0, e.ang * 0.4, clamp(e.crashDir * 1.35, -1.4, 1.4)); u.lean.position.x = Math.sin(e.ang) * 0.4; }
-  else { u.lean.rotation.set(hk >= 0 ? Math.sin(hk * Math.PI * 2) * 0.14 : 0, 0, -(e.lean || 0) + (e.wob > 0 ? Math.sin(e.wob * 50) * 0.08 : 0)); u.lean.position.x = 0; }
+  else if (isPlayer && cut.kind === 'win') {
+    // celebration wheelie: the front lifts while the rear tyre stays on the road
+    const w = 0.42 * Math.min(1, cut.t / 0.7) * (1 - Math.max(0, cut.t - 3.4));
+    u.lean.rotation.set(w, 0, 0); u.lean.position.set(0, 0.55 * Math.sin(w), 0.55 * (1 - Math.cos(w)));
+  }
+  else { u.lean.rotation.set(hk >= 0 ? Math.sin(hk * Math.PI * 2) * 0.14 : 0, 0, -(e.lean || 0) + (e.wob > 0 ? Math.sin(e.wob * 50) * 0.08 : 0)); u.lean.position.set(0, 0, 0); }
   const spin = (e.d * MZ) / 0.3;
   if (u.glb) {
     for (const w of u.wheels) w.o.rotation.x = w.rest + spin;
     const swinging = !down && e.swing > 0;
     const k = swinging ? Math.sin(clamp(1 - e.swing / 0.36, 0, 1) * Math.PI) : 0;
-    poseArms(u, swinging ? e.side : 0, k);
+    if (isPlayer && cut.kind === 'win') poseArms(u, 1, Math.min(1, cut.t / 0.5));   // fist in the air
+    else poseArms(u, swinging ? e.side : 0, k);
     const w = e.weapon || 'fists';
     for (const kind in u.weapons) for (const sd of ['L', 'R']) u.weapons[kind][sd].visible = swinging && k > 0.05 && kind === w && (sd === 'L' ? -1 : 1) === e.side;
     if (u.tail) u.tail.emissive.set(isPlayer && input.brake ? '#ff2010' : '#3a0000');
@@ -2033,7 +2057,18 @@ function drawHUD() {
   if (state === 'cut') {
     const a = clamp((cut.t - 0.3) / 0.6, 0, 1), k2 = Math.min(W / 960, H / 540);
     hctx.globalAlpha = a;
-    if (cut.kind === 'busted') txt('BUSTED!', W / 2, H * 0.3, 96 * k2, (frame >> 3) % 2 ? '#ff3b30' : '#3b82ff', 'center');
+    if (cut.kind === 'win') {
+      hctx.globalAlpha = 1;
+      for (const c of confetti) {
+        if (c.y > 1.05) continue;
+        hctx.save(); hctx.translate(c.x * W, c.y * H); hctx.rotate(c.r);
+        hctx.fillStyle = c.c; hctx.fillRect(-c.w * k2 / 2, -c.w * k2 / 4, c.w * k2, c.w * k2 / 2);
+        hctx.restore();
+      }
+      hctx.globalAlpha = a;
+      txt('YOU WIN!', W / 2, H * 0.26, 100 * k2, '#ffc83d', 'center');
+      txt(T.name.toUpperCase(), W / 2, H * 0.26 + 70 * k2, 26 * k2, '#f6efe6', 'center');
+    } else if (cut.kind === 'busted') txt('BUSTED!', W / 2, H * 0.3, 96 * k2, (frame >> 3) % 2 ? '#ff3b30' : '#3b82ff', 'center');
     else txt('WRECKED', W / 2, H * 0.4, 104 * k2, '#f6efe6', 'center');
     hctx.globalAlpha = 1;
   }
@@ -2334,7 +2369,7 @@ mp.net.on('left', m => {
 mp.net.on('results', m => {
   if (state === 'cut') {
     // results came in mid-scene: end it here, keeping how the race really ended
-    mp.myStatus = cut.kind === 'busted' ? 'busted' : 'wrecked';
+    mp.myStatus = cut.kind === 'busted' ? 'busted' : cut.kind === 'win' ? 'finished' : 'wrecked';
     cut.kind = null; raceOver = true; state = 'results';
     document.getElementById('game').style.filter = '';
   }
