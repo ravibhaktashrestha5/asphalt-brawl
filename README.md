@@ -31,6 +31,18 @@ Finish top 3 to unlock the next road. Prize money (Rs) buys faster bikes in the 
 
 Online rooms for 2 to 8 riders: Multiplayer > Create room, share the 4-letter code, the host picks a road and starts. Riders race and fight each other live; traffic and police run on each device. Room prizes are half the single-player prize plus knockdown bonuses.
 
+### Same Wi-Fi (no internet server needed)
+
+One computer on the Wi-Fi runs the room server; every phone with the Android app joins it.
+
+1. On a Windows, Mac or Linux PC with [Node.js](https://nodejs.org) installed, open a terminal in `server/` and run `npm install` once, then `node server.mjs`. It prints lines like `Same Wi-Fi: type 192.168.1.5 in the game's Server box`.
+2. On Windows, allow Node.js through the firewall when asked (tick Private networks).
+3. In the app on every phone: Multiplayer, type that address (just the numbers, for example `192.168.1.5`) in Server. One player taps Create room and shares the 4-letter code; the others type it and tap Join room.
+
+This works in the Android app and in the game opened from the PC itself (http://localhost:5181). The GitHub Pages site is served over https, so browsers there can only use a `wss://` internet server.
+
+### Internet
+
 It needs the room server in `server/` (see [server/README.md](server/README.md)). For local testing run `cd server && npm install && node server.mjs`; the game defaults to `ws://localhost:8787` when opened from localhost.
 
 ## Layout

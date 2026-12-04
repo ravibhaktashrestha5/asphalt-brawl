@@ -2,7 +2,7 @@
 // Real 3D (Three.js) with procedurally generated textures. All art is made in code.
 import * as THREE from './vendor/three.module.min.js';
 import { loadModels, modelsReady, makeBikeGLB, poseArms, poseFallen, attachRider, makePedestrian } from './riders.js';
-import { Net, defaultServer } from './net.js';
+import { Net, defaultServer, serverUrl } from './net.js';
 import { loadVehicles, vehiclesReady, makeVehicleGLB, pickModel } from './vehicles.js';
 
 // ---------- logic constants (game units) ----------
@@ -2132,10 +2132,13 @@ function mpRender() {
   else mpStatus(room.players.length < 2 ? 'You can start alone, but it is more fun with friends.' : '');
 }
 async function mpConnectAnd(fn) {
-  const url = $('mpServer').value.trim();
+  const typed = $('mpServer').value.trim(), url = serverUrl(typed);
   const name = $('mpName').value.trim() || 'Rider';
-  if (!/^wss?:\/\/\S+$/.test(url)) { mpStatus('Enter the server address, starting with wss://'); return; }
-  try { localStorage.setItem('asphalt-brawl-server', url); localStorage.setItem('asphalt-brawl-name', name); } catch (e) { /* ignore */ }
+  if (!/^wss?:\/\/\S+$/.test(url)) { mpStatus('Enter the server address, for example 192.168.1.5 on the same Wi-Fi.'); return; }
+  if (url.startsWith('ws://') && location.protocol === 'https:' && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
+    mpStatus('This web page cannot reach a Wi-Fi server. Use the Android app, or a wss:// address.'); return;
+  }
+  try { localStorage.setItem('asphalt-brawl-server', typed); localStorage.setItem('asphalt-brawl-name', name); } catch (e) { /* ignore */ }
   mpStatus('Connecting...');
   try {
     if (!mp.net.open || mp.url !== url) { await mp.net.connect(url); mp.url = url; }

@@ -4,6 +4,7 @@
 //
 // Env: PORT (default 8787), ALLOWED_ORIGINS (comma list; empty = allow all).
 import http from 'node:http';
+import os from 'node:os';
 import { WebSocketServer } from 'ws';
 
 const PORT = Number(process.env.PORT) || 8787;
@@ -215,4 +216,9 @@ setInterval(() => {
   }
 }, 15000);
 
-server.listen(PORT, () => console.log(`Asphalt Brawl room server on :${PORT}${ORIGINS.length ? ' (origins: ' + ORIGINS.join(', ') + ')' : ''}`));
+server.listen(PORT, () => {
+  console.log(`Asphalt Brawl room server on :${PORT}${ORIGINS.length ? ' (origins: ' + ORIGINS.join(', ') + ')' : ''}`);
+  // The address players on the same Wi-Fi type into the game's Server box.
+  const lan = Object.values(os.networkInterfaces()).flat().filter(a => a && a.family === 'IPv4' && !a.internal).map(a => a.address);
+  for (const ip of lan) console.log(`  Same Wi-Fi: type ${ip}${PORT === 8787 ? '' : ':' + PORT} in the game's Server box`);
+});

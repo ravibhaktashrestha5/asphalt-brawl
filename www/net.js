@@ -3,6 +3,17 @@
 // players do not have to type it. Leave empty to ask the player.
 export const DEFAULT_SERVER = '';
 
+// Turn what the player typed into a WebSocket address. A bare host or IP on
+// the same Wi-Fi ("192.168.1.5" or "192.168.1.5:8787") becomes ws://...:8787.
+export function serverUrl(input) {
+  const s = (input || '').trim();
+  if (!s) return '';
+  if (/^wss?:\/\//i.test(s)) return s;
+  if (/^https?:\/\//i.test(s)) return s.replace(/^http/i, 'ws');
+  const host = s.replace(/\/+$/, '');
+  return 'ws://' + (/:\d+$/.test(host) ? host : host + ':8787');
+}
+
 export function defaultServer() {
   try { const saved = localStorage.getItem('asphalt-brawl-server'); if (saved) return saved; } catch (e) { /* ignore */ }
   if (DEFAULT_SERVER) return DEFAULT_SERVER;
