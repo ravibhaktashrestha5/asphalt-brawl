@@ -224,12 +224,12 @@ function std(color, o = {}) { return new THREE.MeshStandardMaterial(Object.assig
 // that tells it apart: a plate with its size, and its own tail details.
 const TIER = [
   { kind: 'cafe', plate: '250' },
-  { kind: 'superbike', plate: '600', fork: '#b9bdc3', caliper: '#c0392b', hub: '#b9bdc3', wheel: '#ecebe6', smoke: true, trim: '#f2f1ec', projectors: true },
+  { kind: 'superbike', plate: '600', fork: '#b9bdc3', caliper: '#c0392b', hub: '#b9bdc3', wheel: '#ecebe6', smoke: true, trim: '#f2f1ec', headlamp: true, noNumbers: true },
   { kind: 'touring', noPlate: true },
   { kind: 'sport', plate: '1200', wheel: '#c9a227', second: '#141517', gloss: true, wings: true, glow: true, fatRear: true },
   // Supersport 1250RR: the same real sport bike as the Hyper, in race-replica
   // colours (your paint with white), black wheels and its own exhaust in titanium
-  { kind: 'sport', wheel: '#141518', gloss: true, fatRear: true, exhaust: '#b8bcc2', smoke: true, caliper: '#c9a227', headlight: true, underglow: true, wheelLights: true, decal: '1250RR', raceScreen: true, aero: true, unicorn: true, twinExhaust: true, raceFace: true },
+  { kind: 'sport', wheel: '#141518', gloss: true, fatRear: true, exhaust: '#b8bcc2', smoke: true, caliper: '#c9a227', headlight: true, underglow: true, wheelLights: true, decal: '1250RR', spinLights: true, raceScreen: true, aero: true, unicorn: true, twinExhaust: true, raceFace: true },
 ];
 const plateCache = new Map();
 function plateTex(text, color) {
@@ -502,6 +502,16 @@ function groundGlowTex(shape, color) {
       g.closePath(); g.fill();
       g.restore();
     }
+  } else if (shape === 'star') {
+    // five-pointed star with a soft glow around it
+    g.shadowColor = color; g.shadowBlur = 30; g.fillStyle = color;
+    const cx = 256, cy = 128, R = 118, r = 50;
+    g.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + i * Math.PI / 5, rad = i % 2 ? r : R;
+      g.lineTo(cx + Math.cos(a) * rad * 2, cy + Math.sin(a) * rad);     // the canvas is 2:1 but lies on a square patch, so stretch x
+    }
+    g.closePath(); g.fill();
   } else {
     const grad = g.createRadialGradient(256, 128, 8, 256, 128, 128);
     grad.addColorStop(0, color); grad.addColorStop(0.55, color + 'bb'); grad.addColorStop(1, 'rgba(0,0,0,0)');
@@ -626,13 +636,14 @@ function neonRails(model, color) {
   }
 }
 // Glowing arcs on both sides of each wheel; they turn with the wheel, so they streak.
-function wheelArcs(body, color) {
+function wheelArcs(body, color, count = 2, radius = 0.2) {
   const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2.6 });
   for (const name of ['Wheel_Front', 'Wheel_Rear']) {
     const w = body.getObjectByName(name);
     if (!w) continue;
-    for (const x of [-0.072, 0.072]) for (const a0 of [0, Math.PI]) {
-      const arc = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.009, 6, 20, Math.PI / 3).rotateZ(a0).rotateY(Math.PI / 2), mat);
+    for (const x of [-0.072, 0.072]) for (let i = 0; i < count; i++) {
+      const a0 = i * Math.PI * 2 / count;
+      const arc = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.009, 6, 20, Math.PI / (count + 1)).rotateZ(a0).rotateY(Math.PI / 2), mat);
       arc.position.x = x; arc.userData.own = true;
       w.add(arc);
     }
@@ -709,26 +720,27 @@ function addTierParts(model, tier, look, body) {
       o.geometry = g; o.userData.own = true;
     });
   }
-  if (tier.projectors) {
-    // twin projector headlights with LED halo rings and angled LED brows
-    const white = new THREE.MeshStandardMaterial({ color: '#eaf4ff', emissive: '#d8ecff', emissiveIntensity: 2.8 });
-    const lens = new THREE.MeshPhysicalMaterial({ color: '#1a2230', metalness: 0.6, roughness: 0.05, clearcoat: 1 });
-    for (const sx of [-1, 1]) {
-      const p = frontSurface(model, body, sx * 0.065, 0.83);
-      if (!p) continue;
-      const l = new THREE.Mesh(new THREE.CircleGeometry(0.026, 20), lens);
-      l.position.set(p.x, p.y, p.z + 0.008); l.userData.own = true; model.add(l);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.0045, 8, 28), white);
-      ring.position.set(p.x, p.y, p.z + 0.01); ring.userData.own = true; model.add(ring);
-      const b = frontSurface(model, body, sx * 0.075, 0.875);
-      if (b) {
-        const brow = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.01, 0.01), white);
-        brow.position.set(b.x, b.y, b.z + 0.006); brow.rotation.z = sx * 0.35; brow.userData.own = true; model.add(brow);
+  if (tier.noNumbers) {
+    // hide the model's race-number decals ("9" on the nose and sides)
+    body.traverse(o => { if (o.isMesh && o.material.name === 'Decal') o.visible = false; });
+  }
+  if (tier.headlamp) {
+    // an ordinary twin-lamp headlight in a smoked housing, flush on the nose
+    const p = frontSurface(model, body, 0, 0.8);
+    if (p) {
+      const shape = new THREE.Shape();
+      shape.moveTo(-0.1, -0.022); shape.lineTo(0.1, -0.022); shape.lineTo(0.085, 0.024); shape.lineTo(-0.085, 0.024); shape.closePath();
+      const housing = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshPhysicalMaterial({ color: '#1c232d', metalness: 0.5, roughness: 0.08, clearcoat: 1 }));
+      housing.position.set(0, p.y, p.z + 0.006); housing.userData.own = true; model.add(housing);
+      const bulb = new THREE.MeshStandardMaterial({ color: '#f4f8ff', emissive: '#e6f0ff', emissiveIntensity: 2.6 });
+      for (const sx of [-1, 1]) {
+        const l = new THREE.Mesh(new THREE.CircleGeometry(0.017, 18), bulb);
+        l.scale.x = 1.5; l.position.set(sx * 0.045, p.y, p.z + 0.008); l.userData.own = true; model.add(l);
       }
     }
   }
   if (tier.raceFace) {
-    // its own face: angled LED eyes, a central ram-air intake and a carbon chin splitter
+    // its own face: angled LED eyes and a central ram-air intake
     const drl = new THREE.MeshStandardMaterial({ color: lightCol, emissive: lightCol, emissiveIntensity: 3 });
     for (const sx of [-1, 1]) for (const [x, y, len, tilt] of [[0.12, 0.9, 0.11, 0.42], [0.155, 0.85, 0.07, 0.2]]) {
       const p = frontSurface(model, body, sx * x, y);
@@ -745,12 +757,6 @@ function addTierParts(model, tier, look, body) {
       const rim = new THREE.Mesh(new THREE.BoxGeometry(0.112, 0.06, 0.02), std(lightCol, { metalness: 0.5, roughness: 0.3 }));
       rim.position.set(0, intake.y, intake.z - 0.012); rim.userData.own = true;
       model.add(rim);
-    }
-    const chin = frontSurface(model, body, 0, 0.58);
-    if (chin) {
-      const sp = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.014, 0.13), std('#141517', { roughness: 0.3, metalness: 0.4 }));
-      sp.position.set(0, 0.56, chin.z - 0.02); sp.rotation.x = 0.12; sp.castShadow = true; sp.userData.own = true;
-      model.add(sp);
     }
   }
   if (tier.aero) {
@@ -783,6 +789,7 @@ function addTierParts(model, tier, look, body) {
     part(new THREE.BoxGeometry(0.03, 0.01, 0.6), led, 0, 0.17, 0.02).castShadow = false;
     wingProjectors(model, lightCol);
   }
+  if (tier.spinLights) wheelArcs(body, lightCol, 4, 0.226);
   if (tier.wheelLights) {
     // LED rings on both sides of each wheel; they sit on the wheels, so they spin with them
     const ring = new THREE.MeshStandardMaterial({ color: lightCol, emissive: lightCol, emissiveIntensity: 1.4 });
@@ -824,7 +831,7 @@ function addTierParts(model, tier, look, body) {
     const neon = new THREE.MeshStandardMaterial({ color: lightCol, emissive: lightCol, emissiveIntensity: 2.2 });
     part(new THREE.BoxGeometry(0.03, 0.01, 0.8), neon, 0, 0.18, -0.05).castShadow = false;
     // between the wheels only: the wheelbase runs from about z -0.6 (rear) to +0.45 (front)
-    groundGlow(model, 'oval', lightCol, 1.45, 1.0).position.z = -0.08;
+    groundGlow(model, 'star', lightCol, 1.6, 1.6).position.z = -0.08;
     neonRails(model, lightCol);
     wheelArcs(body, lightCol);
     if (fitsSuper) {
