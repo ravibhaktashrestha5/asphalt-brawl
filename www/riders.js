@@ -229,7 +229,7 @@ const TIER = [
   { kind: 'sport', plate: '1200', wheel: '#c9a227', second: '#141517', gloss: true, wings: true, glow: true, fatRear: true },
   // Supersport 1250RR: the same real sport bike as the Hyper, in race-replica
   // colours (your paint with white), black wheels and its own exhaust in titanium
-  { kind: 'sport', wheel: '#17181b', gloss: true, fatRear: true, exhaust: '#8e9299', smoke: true, underglow: '#ff2bd6', wheelLights: '#ff2bd6' },
+  { kind: 'sport', wheel: '#17181b', gloss: true, fatRear: true, exhaust: '#8e9299', smoke: true, underglow: true, wheelLights: true },
 ];
 const plateCache = new Map();
 function plateTex(text, color) {
@@ -399,8 +399,55 @@ function bodyStrip(model, body, x, z0, z1, mat, width, steps = 12) {
     model.add(seg);
   }
 }
+// Light from an underglow, painted onto the road under the bike: a soft oval,
+// or a pair of little wings. Additive, so it reads as light, not as an object.
+const glowCache = new Map();
+function groundGlowTex(shape, color) {
+  const key = shape + color;
+  if (glowCache.has(key)) return glowCache.get(key);
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+  const g = c.getContext('2d');
+  if (shape === 'wings') {
+    // two swept wings, feathered at the trailing edge, glowing outwards
+    g.shadowColor = color; g.shadowBlur = 26;
+    for (const side of [-1, 1]) {
+      g.save(); g.translate(256, 120); g.scale(side, 1);
+      const grad = g.createLinearGradient(10, 0, 230, 0);
+      grad.addColorStop(0, color); grad.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grad;
+      g.beginPath();
+      g.moveTo(12, -8);
+      g.bezierCurveTo(70, -70, 160, -90, 236, -60);           // leading edge sweeps up and out
+      g.bezierCurveTo(200, -40, 210, -20, 190, -8);           // wing tip
+      for (let f = 0; f < 4; f++) {                            // feathered trailing edge
+        const x0 = 190 - f * 42, x1 = x0 - 42;
+        g.quadraticCurveTo((x0 + x1) / 2, 34 - f * 4, x1, 6 + f * 3);
+      }
+      g.lineTo(12, 10);
+      g.closePath(); g.fill();
+      g.restore();
+    }
+  } else {
+    const grad = g.createRadialGradient(256, 128, 8, 256, 128, 128);
+    grad.addColorStop(0, color); grad.addColorStop(0.55, color + 'bb'); grad.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grad; g.save(); g.translate(256, 128); g.scale(1, 1); g.translate(-256, -128);
+    g.fillRect(0, 0, 512, 256); g.restore();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  glowCache.set(key, t);
+  return t;
+}
+function groundGlow(model, shape, color, w, d) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: groundGlowTex(shape, color), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
+  m.position.y = 0.02; m.renderOrder = 2; m.userData.own = true;
+  model.add(m);
+  return m;
+}
 // Extra parts that make the bigger bikes look the part.
 function addTierParts(model, tier, look, body) {
+  // lights take the bike's colour; a near-black bike glows blue, as black light would not show
+  const k = new THREE.Color(look.bike), lightCol = k.r * 0.3 + k.g * 0.59 + k.b * 0.11 < 0.04 ? '#21e6ff' : look.bike;
   if (tier.stripes) {
     // twin racing stripes over the nose, tank and tail
     const white = std(tier.stripes, { roughness: 0.3 });
@@ -425,14 +472,14 @@ function addTierParts(model, tier, look, body) {
     duck.castShadow = true;
   }
   if (tier.underglow) {
-    // a wide glow under the engine plus a strip along each side of the belly
-    const neon = new THREE.MeshStandardMaterial({ color: tier.underglow, emissive: tier.underglow, emissiveIntensity: 2.6 });
-    part(new THREE.BoxGeometry(0.34, 0.012, 0.75), neon, 0, 0.15, 0.02).castShadow = false;
-    for (const x of [-0.2, 0.2]) part(new THREE.BoxGeometry(0.02, 0.012, 0.9), neon, x, 0.2, 0.0).castShadow = false;
+    // a slim light under the belly, spreading on the road as a pair of wings
+    const led = new THREE.MeshStandardMaterial({ color: lightCol, emissive: lightCol, emissiveIntensity: 2.6 });
+    part(new THREE.BoxGeometry(0.03, 0.01, 0.6), led, 0, 0.17, 0.02).castShadow = false;
+    groundGlow(model, 'wings', lightCol, 2.8, 1.4).rotation.y = Math.PI;   // leading edge towards the front
   }
   if (tier.wheelLights) {
     // LED rings on both sides of each wheel; they sit on the wheels, so they spin with them
-    const ring = new THREE.MeshStandardMaterial({ color: tier.wheelLights, emissive: tier.wheelLights, emissiveIntensity: 2.4 });
+    const ring = new THREE.MeshStandardMaterial({ color: lightCol, emissive: lightCol, emissiveIntensity: 2.4 });
     for (const name of ['Wheel_Front', 'Wheel_Rear']) {
       const w = body.getObjectByName(name);
       if (!w) continue;
@@ -467,8 +514,10 @@ function addTierParts(model, tier, look, body) {
   }
   if (tier.glow) {
     // wide neon strip underneath, a full-width LED tail bar and twin glowing exhausts
-    const neon = new THREE.MeshStandardMaterial({ color: '#21e6ff', emissive: '#21e6ff', emissiveIntensity: 2.2 });
-    part(new THREE.BoxGeometry(0.3, 0.015, 1.2), neon, 0, 0.19, -0.05).castShadow = false;
+    // a slim blue light under the belly and its soft pool of light on the road
+    const neon = new THREE.MeshStandardMaterial({ color: lightCol, emissive: lightCol, emissiveIntensity: 2.2 });
+    part(new THREE.BoxGeometry(0.03, 0.01, 0.8), neon, 0, 0.18, -0.05).castShadow = false;
+    groundGlow(model, 'oval', lightCol, 1.6, 2.6);
     if (fitsSuper) {
       const pipe = std('#2a2b2e', { metalness: 0.9, roughness: 0.25 });
       part(new THREE.CylinderGeometry(0.045, 0.05, 0.42, 14), pipe, 0.17, 0.28, -0.6, Math.PI / 2 + 0.15);
