@@ -1334,10 +1334,19 @@ function startRace(idx, room) {
   spawnActors();
   copNext = T.copAfter;
   raceTime = 0; raceOver = false; raceBonus = 0; count = 3.6; lastBeep = 4; msgs.length = 0; targetEnt = null; camX = 0;
-  if (room) { mp.active = true; mp.myStatus = null; mp.sendT = 0; count = clamp((room.startAt - mp.net.serverNow()) / 1000, 0.5, 6); }
+  if (room) { mp.active = true; mp.over = false; mp.myStatus = null; mp.sendT = 0; count = clamp((room.startAt - mp.net.serverNow()) / 1000, 0.5, 6); }
   state = 'countdown';
   Snd.init();
   showScreen(null);
+}
+// After the bot host's own race ends (finish, wreck, bust) the room is still
+// racing: keep driving and sending its CPU riders until the results arrive,
+// or they freeze on everyone else's screen.
+function hostBots(dt) {
+  if (!mp.active || mp.over || !rivals.some(r => r.bot && !r.remote)) return;
+  raceTime += dt;
+  updateRivals(dt);
+  mpTick(dt);
 }
 // A computer-driven rival. In a multiplayer room the bot host runs it.
 function makeCpu(r, idx, R, extra) {
@@ -1610,7 +1619,7 @@ function updateRivals(dt) {
     if (cpuFights()) enemySwing(r, dt);
     if (hitByCar(r)) knockDown(r, false);
     if (r.finished === null && r.d >= finishD) {
-      r.finished = raceTime + (state === 'cut' ? cut.t : 0);   // the race clock pauses during a scene
+      r.finished = raceTime + (state === 'cut' && !mp.active ? cut.t : 0);   // offline the race clock pauses during a scene; in a room hostBots keeps it running
       if (r.bot && mp.active) mp.net.send({ t: 'bfin', id: r.id, status: 'finished', time: r.finished, d: r.d });
     }
   }
@@ -1720,8 +1729,8 @@ function update(dt) {
     if (count <= 0) { state = 'race'; msg('GO!'); }
     return;
   }
-  if (state === 'cut') { updateCut(dt); return; }
-  if (state !== 'race') { Snd.engine(0, false); return; }
+  if (state === 'cut') { updateCut(dt); hostBots(dt); return; }
+  if (state !== 'race') { Snd.engine(0, false); if (state === 'results') hostBots(dt); return; }
   raceTime += dt;
   updatePlayer(dt);
   if (state !== 'race') return;
@@ -2431,6 +2440,7 @@ mp.net.on('results', m => {
     cut.kind = null; raceOver = true; state = 'results';
     document.getElementById('game').style.filter = '';
   }
+  mp.over = true;
   if (!mp.active) return;
   if (!raceOver) { raceOver = true; state = 'results'; mp.myStatus = 'dnf'; Snd.engine(0, false); }
   showMpResults(m.list);
