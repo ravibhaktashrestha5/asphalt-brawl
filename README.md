@@ -8,7 +8,7 @@ Original game. Scenery and textures are generated in code (Three.js and canvas).
 
 ## Credits
 
-Racing Superbike, Cafe Racer, Casual Man, Low Poly Cars (hatchback, sedan, taxi, SUV, pickup, delivery van, box truck, city bus), Farm Tractor and Tipping Trailer 3D models by [vinish.dev](https://vinish.dev/free-3d-models/), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: bikes recoloured; the man is posed as a rider with IK, recoloured, and given leather sleeves, gloves and a helmet; vehicles are recoloured, the box truck gets painted HORN PLEASE art and the bus a roof rack with luggage. Files live in `www/models/`. Keep this credit (it is also shown in the game's How to play screen) wherever the game is published.
+Racing Superbike, Cafe Racer, Sport Motorcycle, Touring Motorcycle, Casual Man, Low Poly Cars (hatchback, sedan, taxi, SUV, pickup, delivery van, box truck, city bus), Farm Tractor and Tipping Trailer 3D models by [vinish.dev](https://vinish.dev/free-3d-models/), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: bikes recoloured; the man is posed as a rider with IK, recoloured, and given leather sleeves, gloves and a helmet; vehicles are recoloured, the box truck gets painted HORN PLEASE art and the bus a roof rack with luggage. Files live in `www/models/`. Keep this credit (it is also shown in the game's How to play screen) wherever the game is published.
 
 ## Roads
 

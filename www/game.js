@@ -1,8 +1,9 @@
 // Asphalt Brawl: motorbike combat racing across Nepal.
 // Real 3D (Three.js) with procedurally generated textures. All art is made in code.
 import * as THREE from './vendor/three.module.min.js';
-import { loadModels, modelsReady, makeBikeGLB, poseArms, poseFallen, attachRider, makePedestrian } from './riders.js';
+import { loadModels, modelsReady, makeBikeGLB, poseArms, poseFallen, attachRider, makePedestrian, ensureBike, tierKind, bikeLoaded } from './riders.js';
 import { Net, defaultServer, serverUrl, findLanServer, isNative } from './net.js';
+import { setPlateZone } from './plates.js';
 import { loadVehicles, vehiclesReady, makeVehicleGLB, pickModel } from './vehicles.js';
 
 // ---------- logic constants (game units) ----------
@@ -20,7 +21,8 @@ const BIKES = [
   { name: 'Street 250', top: 1.00, acc: 1.00, cost: 0 },
   { name: 'Sport 600', top: 1.10, acc: 1.12, cost: 1500 },
   { name: 'Tourer 900', top: 1.20, acc: 1.24, cost: 3500 },
-  { name: 'Hyper 1200', top: 1.31, acc: 1.36, cost: 7000 },
+  { name: 'Star 1110', top: 1.31, acc: 1.36, cost: 7000 },
+  { name: 'Supersport 1250RR', top: 1.42, acc: 1.48, cost: 12000 },
 ];
 const WEAPONS = {
   fists: { name: 'Fists', reach: 0.30, dmg: 9 },
@@ -38,6 +40,37 @@ const RIVALS = [
   { name: 'Rocky', jacket: '#d8d8d8', helmet: '#c0392b', bike: '#b8b8b8', pants: '#2c3e50', weapon: 'chain', variant: 'cafe' },
 ];
 const PLAYER_LOOK = { jacket: '#c4361c', helmet: '#f4f4f2', helmetA: '#d6262b', helmetB: '#1f3f9f', bike: '#c41e24', pants: '#3b4a66' };
+// Paints the player can pick in the garage.
+const PAINTS = [['#c41e24', 'Red'], ['#1f5fd1', 'Blue'], ['#1f9d4c', 'Green'], ['#f6c623', 'Yellow'], ['#ff6a1a', 'Orange'], ['#7d3c98', 'Purple'], ['#f2f2f2', 'White'], ['#1e1e1e', 'Black']];
+// Helmet designs and riding outfits the player can pick in the garage.
+const HELMETS = [
+  { name: 'Nepal', helmet: '#f4f4f2', helmetA: '#d6262b', helmetB: '#1f3f9f' },
+  { name: 'Blaze', helmet: '#d62a1e', helmetA: '#ffb020', helmetB: '#1a1a1a' },
+  { name: 'Ice', helmet: '#e8f6ff', helmetA: '#21b6e6', helmetB: '#0f3a6b' },
+  { name: 'Stealth', helmet: '#1b1c1f', helmetA: '#5b6069', helmetB: '#c0392b' },
+  { name: 'Gold', helmet: '#c9a227', helmetA: '#111111', helmetB: '#f4f4f2' },
+  { name: 'Jungle', helmet: '#2f7a3a', helmetA: '#f6c623', helmetB: '#111111' },
+];
+const OUTFITS = [
+  { name: 'Red leather', jacket: '#c4361c', pants: '#3b4a66' },
+  { name: 'Black leather', jacket: '#1f1f24', pants: '#23232a' },
+  { name: 'Blue racing', jacket: '#1f5fd1', pants: '#22305a' },
+  { name: 'Brown jacket', jacket: '#6b4226', pants: '#3a2b1c' },
+  { name: 'White', jacket: '#e8e6e0', pants: '#2c3e50' },
+  { name: 'Green', jacket: '#2f6b3a', pants: '#2a3324' },
+];
+// The player's bike as it looks now: the bike owned and the paint chosen.
+// In a room the rider keeps the room's look, the same one the other players
+// build for them, so everybody sees the same bike.
+function playerLook() {
+  if (mp.look) return mp.look;
+  return gearLook({ tier: save.bike });
+}
+// The player's chosen paint, helmet and outfit, with any overrides.
+function gearLook(extra) {
+  const h = HELMETS[save.helmet || 0] || HELMETS[0], o = OUTFITS[save.outfit || 0] || OUTFITS[0];
+  return Object.assign({}, PLAYER_LOOK, { bike: save.paint || PLAYER_LOOK.bike, helmet: h.helmet, helmetA: h.helmetA, helmetB: h.helmetB, jacket: o.jacket, pants: o.pants }, extra);
+}
 // One look per multiplayer slot, so every rider in a room looks different.
 const MP_LOOKS = [
   { jacket: '#c4361c', helmet: '#f4f4f2', helmetA: '#d6262b', helmetB: '#1f3f9f', bike: '#c41e24', pants: '#3b4a66' },
@@ -49,7 +82,9 @@ const MP_LOOKS = [
   { jacket: '#4a5a6a', helmet: '#9be15d', bike: '#2c3742', pants: '#222222' },
   { jacket: '#d8d8d8', helmet: '#c0392b', bike: '#b8b8b8', pants: '#2c3e50', variant: 'cafe' },
 ];
-const COP_LOOK = { name: 'Traffic Police', jacket: '#1d3f8f', helmet: '#f4f4f4', bike: '#f4f4f4', pants: '#1a2a55', cop: true };
+// Nepal traffic police: white uniform, black helmet, a classic white standard
+// Tourer 900 fitted out with crash bars, red lamps and a siren
+const COP_LOOK = { name: 'Traffic Police', jacket: '#eeeee8', helmet: '#141414', helmetA: '#f2f2f2', helmetB: '#141414', bike: '#f4f4f4', pants: '#1a2a55', cop: true, tier: 2 };
 const FLAG_COLS = ['#1f5fd1', '#f4f4f4', '#d6262b', '#1f9d4c', '#f6c623'];
 
 // Roads of Nepal. Point-to-point runs.
@@ -338,7 +373,7 @@ const truckRearTex = col => tex('truck' + col, () => canvasTex(256, 256, (g, w, 
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = '900 44px Arial'; g.fillStyle = '#b3261e'; g.fillText('HORN', w / 2, 88);
   g.fillStyle = '#1f5fd1'; g.fillText('PLEASE', w / 2, 138);
-  g.font = '900 22px Arial'; g.fillStyle = '#1f9d4c'; g.fillText('USE DIPPER AT NIGHT', w / 2, 186);
+  g.font = '900 17px Arial'; g.fillStyle = '#1f9d4c'; g.fillText('USE DIPPER AT NIGHT', w / 2, 186);
   g.fillStyle = '#e74c3c'; g.beginPath(); g.arc(50, 215, 12, 0, 7); g.fill(); g.beginPath(); g.arc(w - 50, 215, 12, 0, 7); g.fill();
   speckle(g, w, h, 1500, ['#5a4a3a'], 1, 3, 0.25);
 }, { repeat: false }));
@@ -430,12 +465,39 @@ function trackPos(d, x, out = _tp) {
 // centre line. Matches the terrain strips in buildWorld: a flat shoulder at
 // road height, then an embankment down to the valley floor (or the river bank).
 const ROAD_W = 1.12 * MX;
+// Ground height under any point: road, shoulder or embankment, blended along the road.
+function groundUnder(d, x) {
+  const s = clamp(d / SEG, 0, N - 1.001), i = Math.floor(s);
+  return lerp(groundAt(i, x), groundAt(i + 1, x), s - i);
+}
 function groundAt(i, off) {
   const y = cy[clamp(i, 0, N)], w = Math.abs(off) * MX;
   if (w <= ROAD_W) return y;
   if (T.river && off < 0) return y - 5 * Math.min(1, (w - ROAD_W) / 9);
   if (w <= ROAD_W + 26) return y;
   return y + (groundY - y) * Math.min(1, (w - ROAD_W - 26) / 64);
+}
+// Footprint of each kind of roadside object in metres: [along the road, across].
+// The ground under a big object is not level, so a single height at its
+// centre leaves corners hanging over the slope.
+const FOOT = { tea: [7.5, 8.5], pine: [3, 3], sal: [6, 6], rhodo: [3, 3], banana: [2, 2], flags: [15, 1], chorten: [3.8, 3.8], pagoda: [9.5, 9.5], house: [8.9, 7.4], rock: [3, 3], cliff: [20, 16], mani: [11, 1.6] };
+const BUILT = new Set(['house', 'pagoda', 'chorten']);   // these carry stone foundations
+// Height to stand a roadside object on. Natural things settle to the lowest
+// ground under them; buildings sit on the highest point and their foundations
+// fill in below.
+function sceneryBase(i, s) {
+  const fp = FOOT[s.type];
+  if (!fp) return groundAt(i, s.off);
+  const da = Math.max(1, Math.round(fp[0] / 2 / SEGM)), dw = fp[1] / 2 / MX;
+  let lo = Infinity, hi = -Infinity;
+  for (const a of [-da, 0, da]) for (const b of [-dw, 0, dw]) {
+    const g = groundAt(i + a, s.off + b);
+    if (g < lo) lo = g;
+    if (g > hi) hi = g;
+  }
+  // on tight bends the real slope can fall further than these samples show, so
+  // natural things sink a little deeper the steeper their patch of ground is
+  return BUILT.has(s.type) ? hi : lo - (hi - lo) * 0.35 - (s.type === 'cliff' ? 3 : 0);
 }
 // Nose-up angle of the road at d, for tilting vehicles to match the slope.
 const _p1 = { x: 0, y: 0, z: 0, h: 0 }, _p2 = { x: 0, y: 0, z: 0, h: 0 };
@@ -649,7 +711,7 @@ function buildScenery() {
     ci = Math.floor(seg.i / CHUNK);
     for (const s of seg.sprites) {
       trackPos(seg.i * SEG, s.off, P);
-      P.y = groundAt(seg.i, s.off);
+      P.y = sceneryBase(seg.i, s);
       const ry = -P.h, r = s.r === undefined ? 0.5 : s.r, sc = 0.8 + r * 0.6;
       switch (s.type) {
         case 'tea':
@@ -690,7 +752,7 @@ function buildScenery() {
           }
           break;
         case 'chorten':
-          b('plinth', G.box, stone).add(M(P, ry, 0, -6, 0, 3.8, 6.1, 3.8));
+          b('plinth', G.box, stone).add(M(P, ry, 0, -20, 0, 3.8, 20.1, 3.8));
           b('white', G.box, white).add(M(P, ry, 0, 0, 0, 3.4, 1.0, 3.4));
           b('red', G.box, red).add(M(P, ry, 0, 0.9, 0, 3.45, 0.14, 3.45));
           b('white', G.box, white).add(M(P, ry, 0, 1.0, 0, 2.7, 0.8, 2.7));
@@ -700,7 +762,7 @@ function buildScenery() {
           b('gold', G.cone, gold).add(M(P, ry, 0, 4.3, 0, 0.7, 2.4, 0.7));
           break;
         case 'pagoda':
-          b('stoneB', G.box, lam('#9b8a72')).add(M(P, ry, 0, -9, 0, 9.5, 9.9, 9.5));
+          b('stoneB', G.box, lam('#9b8a72')).add(M(P, ry, 0, -18, 0, 9.5, 18.9, 9.5));
           b('brickB', G.box, brick).add(M(P, ry, 0, 0.9, 0, 6, 3.2, 6), col('#c86a55'));
           b('roof', G.roof, roofWood).add(M(P, ry, 0, 4.0, 0, 10.5, 2.3, 10.5));
           b('brickB', G.box, brick).add(M(P, ry, 0, 6.2, 0, 4.2, 2.2, 4.2), col('#c86a55'));
@@ -712,7 +774,7 @@ function buildScenery() {
         case 'house': {
           const floors = 2 + ((r * 3) | 0), hh = floors * 3;
           const tc = ['#ffffff', '#ffffff', '#f0d8c8', '#ffe4b8', '#dfe8f0'][(r * 5) | 0];
-          b('plinth', G.box, stone).add(M(P, ry, 0, -9, 0, 7.4, 9.2, 8.9));   // stone base into the slope
+          b('plinth', G.box, stone).add(M(P, ry, 0, -18, 0, 7.4, 18.2, 8.9));   // stone base into the slope
           b('brickB', G.box, brick).add(M(P, ry, 0, 0, 0, 7, hh, 8.5), col(tc));
           b('white', G.box, white).add(M(P, ry, 0, hh, 0, 7.3, 0.45, 8.8));
           b('tank', G.cyl, lam('#1f1f1f')).add(M(P, ry, 1.5, hh + 0.45, 2, 1.3, 1.5, 1.3));
@@ -881,7 +943,7 @@ function makeTraffic(c) {
   if (c.model === 'boxtruck') {
     // Painted Nepali truck rear: HORN PLEASE art and bunting.
     const art = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 2.15), new THREE.MeshLambertMaterial({ map: truckRearTex(c.color) }));
-    art.position.set(0, 2.27, -3.485); art.rotation.y = Math.PI; m.add(art);
+    art.position.set(0, 2.27, -3.53); art.rotation.y = Math.PI; m.add(art);   // just outside the door handles
     for (let i = 0; i < 9; i++) {
       const f = new THREE.Mesh(G.boxC, lam(FLAG_COLS[i % 5]));
       f.position.set(-1.0 + i * 0.25, 3.28, 1.17); f.scale.set(0.2, 0.18, 0.02); m.add(f);
@@ -990,7 +1052,7 @@ function msg(text) { msgs.push({ text, t: 2.2 }); if (msgs.length > 3) msgs.shif
 
 function resetPlayer() {
   const b = BIKES[save.bike];
-  Object.assign(player, mp.look || PLAYER_LOOK, {
+  Object.assign(player, playerLook(), {
     d: startD, x: 0, speed: 0, max: BASE_MAX * b.top, acc: (BASE_MAX / 4.2) * b.acc, hp: 100,
     crash: 0, ang: 0, crashDir: 1, swing: 0, side: 1, hit: false, weapon: 'fists', lean: 0, steer: 0, inv: 0, ko: 0, name: 'You', fall: null, hop: 0,
   });
@@ -1000,9 +1062,10 @@ function spawnActors() {
   actors = new THREE.Group();
   scene.add(actors);
   const mk = look => (modelsReady() ? makeBikeGLB(look) : makeBike(look));
-  player.mesh = mk(mp.look || PLAYER_LOOK); actors.add(player.mesh);
+  player.mesh = mk(playerLook()); actors.add(player.mesh);
   for (const r of rivals) { r.mesh = mk(r); actors.add(r.mesh); }
   cop.mesh = mk(COP_LOOK); cop.mesh.visible = false; actors.add(cop.mesh);
+  if (modelsReady() && !bikeLoaded(tierKind(COP_LOOK.tier))) ensureBike(tierKind(COP_LOOK.tier)).then(ok => { if (ok) refreshCopBike(); });
   for (const c of cars) { c.mesh = makeTraffic(c); actors.add(c.mesh); }
   for (const q of peds) { q.mesh = modelsReady() ? makePedestrian(q.look) : null; if (q.mesh) actors.add(q.mesh); }
 }
@@ -1159,6 +1222,31 @@ function updatePeds(dt) {
   }
 }
 const onRoad = q => q.state !== 'wait' || Math.abs(q.x) < 1.05;
+// BUSTED: circle the arrest. WRECKED: rise slowly over the body.
+function cutCamera() {
+  const p = player, kind = cut.kind || cut.last;
+  if (!kind) return;
+  cut.last = kind;
+  const t = cut.kind ? cut.t : CUT_LEN[kind];
+  if (kind === 'win') {
+    trackPos(p.d, p.x, _a);
+    const a = -_a.h - Math.PI / 2 + 0.7 - t * 0.35, r = 5.5;
+    trackPos(p.d + SEG * 4, p.x, _b);
+    camera.position.set(_a.x + Math.sin(a) * r, _a.y + 1.6, _a.z - Math.cos(a) * r);
+    camera.lookAt(_a.x, _a.y + 1.0, _a.z);
+  } else if (kind === 'busted') {
+    trackPos(p.d + SEG * 0.3, p.x + 0.15, _a);
+    const a = 0.9 + t * 0.45, r = 6.5;
+    camera.position.set(_a.x + Math.cos(a - _a.h) * r, _a.y + 2.4, _a.z + Math.sin(a - _a.h) * r);
+    camera.lookAt(_a.x, _a.y + 1.1, _a.z);
+  } else {
+    const f = p.fall;
+    trackPos(f ? f.rd : p.d, f ? f.rx : p.x, _a);
+    const up = 1.8 + t * 0.9, a = -_a.h + t * 0.25;
+    camera.position.set(_a.x + Math.sin(a) * 2.2, _a.y + up, _a.z + Math.cos(a) * 2.2);
+    camera.lookAt(_a.x, _a.y + 0.2, _a.z);
+  }
+}
 function syncPeds() {
   for (const q of peds) {
     const m = q.mesh;
@@ -1208,18 +1296,20 @@ function spawnCars() {
       cars.some(o => o.on === on && Math.abs(o.x - x) < LANE_W && Math.abs(wrapDz(d, o.d)) * MZ < f + b + o.f + o.b + 12)));
     cars.push({
       d, on, kind, model, seed: i, f, b, w, tx: x,
-      color2: kind === 'truck' ? '#efe4c8' : kind === 'bus' ? '#f2efe6' : null,
+      color2: kind === 'truck' ? '#efe4c8' : kind === 'bus' ? (R() < 0.5 ? '#f6c623' : '#f2e6c8') : null,
       x,
       speed: (on ? -1 : 1) * BASE_MAX * (kind === 'car' ? 0.3 + R() * 0.2 : kind === 'tractor' ? 0.12 + R() * 0.05 : 0.22 + R() * 0.12),
-      color: kind === 'truck' ? truckPaint[(R() * truckPaint.length) | 0] : kind === 'bus' ? (R() < 0.5 ? '#2d6cdf' : '#d9472b') : kind === 'tractor' ? (R() < 0.5 ? '#c0392b' : '#1f6f4a') : model === 'taxi' ? '#e8e8e2' : palette[(R() * palette.length) | 0],
+      color: kind === 'truck' ? truckPaint[(R() * truckPaint.length) | 0] : kind === 'bus' ? ['#c0392b', '#1f5fd1', '#1e8449', '#e67e22', '#7d3c98'][(R() * 5) | 0] : kind === 'tractor' ? (R() < 0.5 ? '#c0392b' : '#1f6f4a') : model === 'taxi' ? '#e8e8e2' : palette[(R() * palette.length) | 0],
       hw: big ? 0.19 : 0.15,
     });
   }
   for (const c of cars) c.v0 = Math.abs(c.speed);
 }
 function startRace(idx, room) {
+  if (!bikeLoaded(tierKind(save.bike))) ensureBike(tierKind(save.bike)).then(ok => { if (ok) refreshPlayerBike(); });
+  cut.kind = null; cut.last = null; document.getElementById('game').style.filter = '';
   trackIdx = idx; T = TRACKS[idx];
-  buildTrack(T); resetPlayer(); spawnCars(); spawnPeds();
+  setPlateZone(T.id); buildTrack(T); resetPlayer(); spawnCars(); spawnPeds();
   const R = rng(Date.now() & 0xffff);
   const gridD = i => startD - SEG * 2.6 * (i >> 1), gridX = i => (i % 2 ? 0.42 : -0.42);
   if (room) {
@@ -1262,8 +1352,9 @@ function makeCpu(r, idx, R, extra) {
 // they never gang up on one player while others ride unbothered.
 const cpuFights = () => !mp.active || mp.humans <= 1;
 function startAttract() {
+  cut.kind = null; cut.last = null; document.getElementById('game').style.filter = '';
   T = TRACKS[Math.min(save.unlocked, TRACKS.length - 1)];
-  buildTrack(T); resetPlayer(); spawnCars(); spawnPeds(); rivals = []; cop.active = false;
+  setPlateZone(T.id); buildTrack(T); resetPlayer(); spawnCars(); spawnPeds(); rivals = []; cop.active = false;
   spawnActors();
   player.speed = BASE_MAX * 0.55;
   state = 'attract';
@@ -1429,7 +1520,7 @@ function updatePlayer(dt) {
     p.speed = Math.max(0, p.speed - p.max * 1.4 * dt);
     p.d += p.speed * dt;
     if (p.crash <= 0) {
-      if (p.hp <= 0) { endRace('wrecked'); return; }
+      if (p.hp <= 0) { p.crash = 0.01; startCut('wasted'); return; }   // keeps lying on the road
       p.crash = 0; p.x = clamp(p.x, -0.8, 0.8); p.speed = 0; p.ang = 0; p.inv = 1.5;
     }
     return;
@@ -1454,7 +1545,7 @@ function updatePlayer(dt) {
       }
     }
   }
-  p.x = clamp(p.x, -3, 3);
+  p.x = clamp(p.x, T.river ? -2.1 : -3, 3);                    // stop at the river bank
   p.speed = clamp(p.speed, 0, p.max);
   p.d += p.speed * dt;
   p.lean = lerp(p.lean, p.steer * 0.32 + seg.curve * pct * 0.05, Math.min(1, dt * 6));
@@ -1519,8 +1610,8 @@ function updateRivals(dt) {
     if (cpuFights()) enemySwing(r, dt);
     if (hitByCar(r)) knockDown(r, false);
     if (r.finished === null && r.d >= finishD) {
-      r.finished = raceTime;
-      if (r.bot && mp.active) mp.net.send({ t: 'bfin', id: r.id, status: 'finished', time: raceTime, d: r.d });
+      r.finished = raceTime + (state === 'cut' ? cut.t : 0);   // the race clock pauses during a scene
+      if (r.bot && mp.active) mp.net.send({ t: 'bfin', id: r.id, status: 'finished', time: r.finished, d: r.d });
     }
   }
 }
@@ -1547,8 +1638,62 @@ function updateCop(dt) {
   c.d += c.speed * dt;
   enemySwing(c, dt);
   if (hitByCar(c)) knockDown(c, false);
-  if (c.arrest && p.crash > 0 && Math.abs(gap) < SEG * 2) { endRace('busted'); return; }
+  if (c.arrest && p.crash > 0 && Math.abs(gap) < SEG * 2) { startCut('busted'); return; }
   if (gap > SEG * 400) { c.active = false; copNext = raceTime + 25; msg('You lost the police'); }
+}
+// ---------- end-of-race scenes: BUSTED and WRECKED ----------
+// A few seconds of drama before the results: the police make you stand with
+// your hands up while the camera circles, or the camera rises over your body.
+const cut = { kind: null, t: 0 };
+const CUT_LEN = { busted: 3.8, wasted: 3.6, win: 4.4 };
+const confetti = [];
+function startCut(kind) {
+  if (state !== 'race') return;
+  cut.kind = kind; cut.t = 0; state = 'cut';
+  input.left = input.right = input.gas = input.brake = false;
+  Snd.engine(0, false);
+  if (kind === 'busted') Snd.siren();
+  else if (kind === 'win') {
+    // victory jingle and a burst of confetti
+    [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => Snd.tone(f, i === 3 ? 0.6 : 0.18, 0.12, 'square'), i * 160));
+    confetti.length = 0;
+    const cols = ['#ffc83d', '#ff6a1a', '#55d17a', '#3b82ff', '#ff3b8a', '#f6efe6'];
+    for (let i = 0; i < 160; i++) confetti.push({ x: Math.random(), y: -Math.random() * 0.6, vx: (Math.random() - 0.5) * 0.15, vy: 0.18 + Math.random() * 0.25, r: Math.random() * 6, vr: (Math.random() - 0.5) * 8, c: cols[i % cols.length], w: 6 + Math.random() * 6 });
+  } else { Snd.crash(); Snd.tone(55, 1.6, 0.25, 'sawtooth'); }
+}
+function updateCut(dt) {
+  cut.t += dt;
+  const p = player;
+  p.speed = Math.max(0, p.speed - BASE_MAX * (cut.kind === 'win' ? 0.35 : 2) * dt);
+  p.d += p.speed * dt;
+  if (cut.kind === 'win') for (const c of confetti) { c.x += c.vx * dt; c.y += c.vy * dt; c.r += c.vr * dt; }
+  if (cut.kind === 'busted') {
+    // the officer pulls up alongside and stops
+    cop.speed = 0; cop.down = 0;
+    cop.d = lerp(cop.d, p.d + SEG * 0.6, Math.min(1, dt * 3));
+    cop.x = lerp(cop.x, clamp(p.x + 0.3, -0.9, 0.9), Math.min(1, dt * 3));
+  }
+  updateRivals(dt);
+  updateTraffic(dt);
+  updatePeds(dt);
+  const g = document.getElementById('game');
+  if (cut.kind === 'wasted') g.style.filter = `grayscale(${Math.min(1, cut.t / 1.6).toFixed(2)})`;
+  if (cut.t >= CUT_LEN[cut.kind]) {
+    const kind = cut.kind === 'busted' ? 'busted' : cut.kind === 'win' ? 'finished' : 'wrecked';
+    cut.kind = null; state = 'race';
+    endRace(kind);
+  }
+}
+// Pose the player and the officer during the arrest. Returns true if it did.
+function cutPose(e, u) {
+  const kind = cut.kind || (state === 'results' ? cut.last : null);   // hold the pose behind the results
+  if (kind !== 'busted' || (e !== player && e !== cop)) return false;
+  u.lean.rotation.set(0, 0, 0); u.lean.position.x = 0;
+  if (e.fall) e.fall = null;
+  // both get off on the side facing each other: you step right, the officer steps left
+  const you = e === player, k = cut.kind ? Math.min(1, cut.t / 0.6) : 1;
+  poseFallen(u, { stage: you ? 'handsup' : 'stand', x: (you ? -0.75 : 0.75) * k, z: 0.1, yaw: (you ? -1 : 1) * Math.PI / 2 * k });
+  return true;
 }
 function update(dt) {
   frame++;
@@ -1575,6 +1720,7 @@ function update(dt) {
     if (count <= 0) { state = 'race'; msg('GO!'); }
     return;
   }
+  if (state === 'cut') { updateCut(dt); return; }
   if (state !== 'race') { Snd.engine(0, false); return; }
   raceTime += dt;
   updatePlayer(dt);
@@ -1586,7 +1732,10 @@ function update(dt) {
   updateCop(dt);
   if (state !== 'race') return;
   Snd.engine(player.speed / player.max, player.crash <= 0);
-  if (player.d >= finishD) endRace('finished');
+  if (player.d >= finishD) {
+    const first = standings().findIndex(r => r.me) === 0;
+    if (first && !mp.active) startCut('win'); else endRace('finished');
+  }
 }
 
 // ---------- results ----------
@@ -1678,11 +1827,16 @@ function updateFall(e, u, dt) {
     f = e.fall = { total: left, bd0: e.d, d0: from.d, x0: from.x, rd: from.d, rx: from.x, v: Math.max(e.speed * 1.1, BASE_MAX * 0.3), dir: e.crashDir || 1, yaw: yaw0, yaw0, w0: null, walked: 0, face: 0 };
   }
   f.last = left;
-  const T = f.total, tt = Math.max(0, T - left);
+  const T = f.total;
+  let tt = Math.max(0, T - left);
   const tMount = T - FALL.mount, tLift = tMount - FALL.lift, tWalk = tLift - FALL.walk, tGet = Math.max(0.3, tWalk - FALL.getup);
   const tTumble = Math.min(FALL.tumble, tGet);
   const sideX = e.x - f.dir * 0.1, sideD = e.d;          // stand beside the bike, away from the side it lies on
   let stage, k = 0;
+  const dying = e === player && e.hp <= 0;
+  if (dying) {
+    tt = Math.min(tt, tGet - 0.01);                        // freeze on the ground: thrown, then lying still
+  }
   if (tt < tGet) {
     // the body slides further than the bike; worked out from the crash clock, not frame time
     const acc = BASE_MAX * 0.9, tc = Math.min(tt, f.v / acc), dist = f.v * tc - 0.5 * acc * tc * tc;
@@ -1720,23 +1874,40 @@ function poseBike(e, isPlayer, dt = STEP) {
   m.visible = (isPlayer || (e.d - player.d > -620 && e.d - player.d < SEG * 350)) && (e !== cop || cop.active);
   if (!m.visible) return;
   trackPos(e.d, e.x, _a);
-  m.position.set(_a.x, _a.y + 0.03, _a.z);
+  m.position.set(_a.x, groundUnder(e.d, e.x) + 0.03, _a.z);   // off the road the ground can fall away
   m.rotation.set(roadPitch(e.d), -_a.h, 0, 'YXZ');
   const hk = e.hop > 0 ? 1 - e.hop / HOP : -1;
   if (hk >= 0) m.position.y += Math.sin(hk * Math.PI) * 0.55;   // hopping over a downed bike
   const u = m.userData, down = (e.crash || 0) > 0 || (e.down || 0) > 0;
+  if (u.glb && cutPose(e, u)) return;
   if (u.glb && updateFall(e, u, dt)) return;
   if (down) { u.lean.rotation.set(0, e.ang * 0.4, clamp(e.crashDir * 1.35, -1.4, 1.4)); u.lean.position.x = Math.sin(e.ang) * 0.4; }
-  else { u.lean.rotation.set(hk >= 0 ? Math.sin(hk * Math.PI * 2) * 0.14 : 0, 0, -(e.lean || 0) + (e.wob > 0 ? Math.sin(e.wob * 50) * 0.08 : 0)); u.lean.position.x = 0; }
+  else if (isPlayer && cut.kind === 'win') {
+    // celebration wheelie: the front lifts while the rear tyre stays on the road
+    const w = 0.42 * Math.min(1, cut.t / 0.7) * (1 - Math.max(0, cut.t - 3.4));
+    u.lean.rotation.set(w, 0, 0); u.lean.position.set(0, 0.55 * Math.sin(w), 0.55 * (1 - Math.cos(w)));
+  }
+  else { u.lean.rotation.set(hk >= 0 ? Math.sin(hk * Math.PI * 2) * 0.14 : 0, 0, -(e.lean || 0) + (e.wob > 0 ? Math.sin(e.wob * 50) * 0.08 : 0)); u.lean.position.set(0, 0, 0); }
   const spin = (e.d * MZ) / 0.3;
   if (u.glb) {
     for (const w of u.wheels) w.o.rotation.x = w.rest + spin;
     const swinging = !down && e.swing > 0;
     const k = swinging ? Math.sin(clamp(1 - e.swing / 0.36, 0, 1) * Math.PI) : 0;
-    poseArms(u, swinging ? e.side : 0, k);
+    if (isPlayer && cut.kind === 'win') poseArms(u, 1, Math.min(1, cut.t / 0.5));   // fist in the air
+    else poseArms(u, swinging ? e.side : 0, k);
     const w = e.weapon || 'fists';
     for (const kind in u.weapons) for (const sd of ['L', 'R']) u.weapons[kind][sd].visible = swinging && k > 0.05 && kind === w && (sd === 'L' ? -1 : 1) === e.side;
     if (u.tail) u.tail.emissive.set(isPlayer && input.brake ? '#ff2010' : '#3a0000');
+    if (u.flat && u.flat.children.length) {
+      // road lights pull in a little while leaning into a turn, staying flat on the road
+      const k = 1 - Math.min(0.25, Math.abs(e.lean || 0) * 0.8);
+      u.flat.scale.set(k, 1, 0.92 + 0.08 * k);
+    }
+    if (u.trails && u.trails.length) {
+      // light trails stretch out behind the bike as it speeds up
+      const len = clamp(e.speed / BASE_MAX - 0.15, 0, 1.2) * 3.4;
+      for (const t of u.trails) { t.visible = len > 0.05; t.scale.z = Math.max(0.01, len); }
+    }
     if (u.light) { const on = (frame >> 3) % 2; u.light.color.set(on ? '#ff2b2b' : '#2b6bff'); u.light.emissive.set(on ? '#ff2b2b' : '#2b6bff'); }
     return;
   }
@@ -1780,9 +1951,10 @@ function sync3D(dt) {
   const fovT = 64 + (p.speed / BASE_MAX) * 10;
   if (Math.abs(camera.fov - fovT) > 0.1) { camera.fov = lerp(camera.fov, fovT, Math.min(1, dt * 2)); camera.updateProjectionMatrix(); }
 
+  if (state === 'cut' || (state === 'results' && cut.last)) cutCamera(dt);
   if (window.__abCam && p.mesh) { // debug orbit camera for model checks
-    const c = window.__abCam, v = p.mesh.localToWorld(new THREE.Vector3(c.x, c.y, c.z));
-    camera.position.copy(v); camera.lookAt(p.mesh.localToWorld(new THREE.Vector3(0, c.ly || 0.9, 0)));
+    const c = window.__abCam, ref = c.target || p.mesh, v = ref.localToWorld(new THREE.Vector3(c.x, c.y, c.z));   // target: any object to inspect
+    camera.position.copy(v); camera.lookAt(ref.localToWorld(new THREE.Vector3(0, c.ly || 0.9, 0)));
   }
   sky.position.copy(camera.position);
   mountains.position.set(camera.position.x, groundY, camera.position.z);
@@ -1915,6 +2087,24 @@ function drawHUD() {
     txt(m.text, W / 2, H * 0.27 + i * 34 * k, 28 * k, '#ffc83d', 'center');
     hctx.globalAlpha = 1;
   });
+  if (state === 'cut') {
+    const a = clamp((cut.t - 0.3) / 0.6, 0, 1), k2 = Math.min(W / 960, H / 540);
+    hctx.globalAlpha = a;
+    if (cut.kind === 'win') {
+      hctx.globalAlpha = 1;
+      for (const c of confetti) {
+        if (c.y > 1.05) continue;
+        hctx.save(); hctx.translate(c.x * W, c.y * H); hctx.rotate(c.r);
+        hctx.fillStyle = c.c; hctx.fillRect(-c.w * k2 / 2, -c.w * k2 / 4, c.w * k2, c.w * k2 / 2);
+        hctx.restore();
+      }
+      hctx.globalAlpha = a;
+      txt('YOU WIN!', W / 2, H * 0.26, 100 * k2, '#ffc83d', 'center');
+      txt(T.name.toUpperCase(), W / 2, H * 0.26 + 70 * k2, 26 * k2, '#f6efe6', 'center');
+    } else if (cut.kind === 'busted') txt('BUSTED!', W / 2, H * 0.3, 96 * k2, (frame >> 3) % 2 ? '#ff3b30' : '#3b82ff', 'center');
+    else txt('WRECKED', W / 2, H * 0.4, 104 * k2, '#f6efe6', 'center');
+    hctx.globalAlpha = 1;
+  }
   if (state === 'countdown') {
     const n = Math.ceil(count);
     txt(n > 3 ? 'READY' : n > 0 ? String(n) : 'GO!', W / 2, H * 0.3, 90 * k, n > 0 ? '#f6efe6' : '#55d17a', 'center');
@@ -1937,7 +2127,7 @@ function showScreen(id) {
   pauseBtn.classList.toggle('on', racing);
   if (id === 'menu') refreshMenu();
   if (id === 'tracks') refreshTracks();
-  if (id === 'garage') refreshGarage();
+  if (id === 'garage') { garageTier = save.bike; refreshGarage(); }
   if (id === 'mp') { mpRender(); mpFindServer(); }
 }
 function refreshMenu() {
@@ -1964,21 +2154,166 @@ function refreshTracks() {
     list.appendChild(card);
   });
 }
+// ---------- garage: a turning 3D view of each bike ----------
+let garageTier = 0;
+const gv = { renderer: null, scene: null, camera: null, bike: null, key: '', raf: 0, built: new Map() };
+function garageViewer() {
+  if (gv.renderer) return gv;
+  const canvas = document.getElementById('garageView');
+  try { gv.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); } catch (e) { return null; }
+  gv.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  gv.renderer.outputColorSpace = THREE.SRGBColorSpace;
+  gv.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  gv.scene = new THREE.Scene();
+  // soft studio reflections, so chrome and gold parts do not render black
+  const pm = new THREE.PMREMGenerator(gv.renderer), studio = new THREE.Scene();
+  const dome = new THREE.SphereGeometry(10, 24, 12), dc = [], top = new THREE.Color('#fff1dd'), low = new THREE.Color('#2a211b');
+  for (let i = 0; i < dome.attributes.position.count; i++) { const c = low.clone().lerp(top, (dome.attributes.position.getY(i) / 10 + 1) / 2); dc.push(c.r, c.g, c.b); }
+  dome.setAttribute('color', new THREE.Float32BufferAttribute(dc, 3));
+  studio.add(new THREE.Mesh(dome, new THREE.MeshBasicMaterial({ side: THREE.BackSide, vertexColors: true })));
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), new THREE.MeshBasicMaterial({ color: '#ffffff' }));
+  panel.position.set(0, 6, 4); panel.lookAt(0, 0, 0); studio.add(panel);
+  gv.scene.environment = pm.fromScene(studio, 0.03).texture;
+  pm.dispose();
+  gv.scene.add(new THREE.HemisphereLight('#fff4e6', '#3a2e26', 1.4));
+  const key = new THREE.DirectionalLight('#ffffff', 2.2); key.position.set(3, 5, 4); gv.scene.add(key);
+  const rim = new THREE.DirectionalLight('#9fc4ff', 1.2); rim.position.set(-4, 2, -3); gv.scene.add(rim);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(1.6, 48), new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.35 }));
+  floor.rotation.x = -Math.PI / 2; gv.scene.add(floor);
+  gv.camera = new THREE.PerspectiveCamera(32, 16 / 9, 0.1, 50);
+  gv.camera.position.set(2.0, 1.25, 2.3); gv.camera.lookAt(0, 0.7, 0);
+  return gv;
+}
+function garageShow() {
+  const v = garageViewer();
+  const lock = document.getElementById('garageLock');
+  const owned = garageTier <= save.bike;
+  lock.hidden = owned;
+  if (!owned) lock.textContent = `Locked: ${BIKES[garageTier].name} for ${money(BIKES[garageTier].cost)}`;
+  if (!v) { lock.hidden = false; lock.textContent = '3D preview is not available on this device.'; return; }
+  if (!modelsReady() || !bikeLoaded(tierKind(garageTier))) {
+    lock.hidden = false; lock.textContent = 'Loading bike...';
+    if (modelsReady()) {
+      // one try per visit: a failed download (offline, say) must not loop
+      const t = garageTier;
+      ensureBike(tierKind(t)).then(ok => {
+        if (t !== garageTier || !document.getElementById('garage').classList.contains('on')) return;
+        if (ok) garageShow(); else lock.textContent = 'Could not load this bike. Check your connection.';
+      });
+    }
+    return;
+  }
+  const look = gearLook({ tier: garageTier });
+  const key = [garageTier, look.bike, save.helmet || 0, save.outfit || 0, owned].join('|');
+  if (key !== gv.key) {
+    if (gv.bike) gv.scene.remove(gv.bike);
+    // each look is built once and kept, so flicking through tabs and colours
+    // does not keep piling new bikes onto the GPU
+    let bike = gv.built.get(key);
+    if (!bike) {
+      bike = makeBikeGLB(look);
+      if (!owned) {
+        // a locked bike shows as a dark silhouette until it is bought
+        const shade = new THREE.MeshStandardMaterial({ color: '#0d0b0a', roughness: 0.9 });
+        bike.traverse(o => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(() => shade) : shade; });
+      }
+      gv.built.set(key, bike);
+      if (gv.built.size > 10) {
+        const [oldKey, old] = gv.built.entries().next().value;
+        gv.built.delete(oldKey);
+        old.traverse(o => { if (o.userData.own && o.geometry) o.geometry.dispose(); });
+      }
+    }
+    gv.bike = bike;
+    gv.scene.add(bike);
+    gv.key = key;
+  }
+  if (!gv.raf) gv.raf = requestAnimationFrame(garageSpin);
+}
+function garageSpin(t) {
+  gv.raf = 0;
+  if (!document.getElementById('garage').classList.contains('on') || !gv.bike) return;
+  const c = gv.renderer.domElement, w = c.clientWidth, h = c.clientHeight;
+  if (w && (c.width !== Math.round(w * gv.renderer.getPixelRatio()))) { gv.renderer.setSize(w, h, false); gv.camera.aspect = w / h; gv.camera.updateProjectionMatrix(); }
+  gv.bike.rotation.y = window.__garageAngle ?? t * 0.0005;   // __garageAngle: debug hook for screenshots
+  gv.renderer.render(gv.scene, gv.camera);
+  gv.raf = requestAnimationFrame(garageSpin);
+}
+// Rebuild only the player's bike in the menu background after a change.
+function refreshPlayerBike() {
+  // in the menu, or mid-race when a big bike finishes loading after the start
+  if (!['attract', 'countdown', 'race'].includes(state) || !player.mesh || !modelsReady()) return;
+  actors.remove(player.mesh);
+  player.mesh = makeBikeGLB(playerLook());
+  actors.add(player.mesh);
+}
+// The police tourer loads on demand: swap it in once it arrives.
+function refreshCopBike() {
+  if (!cop.mesh || !cop.mesh.parent || !modelsReady()) return;
+  const old = cop.mesh, parent = old.parent;
+  cop.mesh = makeBikeGLB(COP_LOOK);
+  cop.mesh.visible = old.visible; cop.mesh.position.copy(old.position); cop.mesh.quaternion.copy(old.quaternion);
+  parent.remove(old); parent.add(cop.mesh);
+}
 function refreshGarage() {
   refreshMenu();
-  const b = BIKES[save.bike], next = BIKES[save.bike + 1];
+  const b = BIKES[garageTier], next = BIKES[save.bike + 1];
+  const tabs = document.getElementById('garageTiers');
+  tabs.innerHTML = '';
+  BIKES.forEach((k, i) => {
+    const bt = document.createElement('button');
+    bt.setAttribute('role', 'tab');
+    bt.setAttribute('aria-selected', String(i === garageTier));
+    bt.className = i > save.bike ? 'locked' : '';
+    bt.textContent = (i > save.bike ? '\u{1F512} ' : '') + k.name;
+    bt.addEventListener('click', () => { garageTier = i; refreshGarage(); });
+    tabs.appendChild(bt);
+  });
   const bar = (lbl, v) => `<div class="stat"><span>${lbl}</span><div class="bar"><i style="width:${Math.round(v * 100)}%"></i></div></div>`;
+  const owns = garageTier < save.bike ? 'Owned' : garageTier === save.bike ? 'Riding now' : `Costs ${money(b.cost)}`;
   document.getElementById('garageBody').innerHTML =
-    `<p>Your bike: <b>${b.name}</b></p>${bar('Top speed', (b.top - 0.7) / 0.65)}${bar('Acceleration', (b.acc - 0.7) / 0.7)}` +
-    (next ? `<p>Next: <b>${next.name}</b> for <span class="cash">${money(next.cost)}</span></p>` : '<p>You own the fastest bike in Nepal.</p>');
+    `<p><b>${b.name}</b> &middot; ${owns}</p>${bar('Top speed', (b.top - 0.7) / (BIKES[BIKES.length - 1].top - 0.7))}${bar('Acceleration', (b.acc - 0.7) / (BIKES[BIKES.length - 1].acc - 0.7))}`;
+  const sw = document.getElementById('garageColors');
+  sw.innerHTML = '';
+  for (const [c, name] of PAINTS) {
+    const bt = document.createElement('button');
+    bt.setAttribute('role', 'radio');
+    bt.setAttribute('aria-label', name);
+    bt.setAttribute('aria-checked', String((save.paint || PLAYER_LOOK.bike) === c));
+    bt.style.background = c;
+    bt.addEventListener('click', () => { save.paint = c; persist(); refreshGarage(); refreshPlayerBike(); });
+    sw.appendChild(bt);
+  }
+  // helmet designs and outfits: each swatch shows the design's colours
+  const pickRow = (id, list, field, colors) => {
+    const row = document.getElementById(id);
+    row.innerHTML = '';
+    list.forEach((item, i) => {
+      const bt = document.createElement('button');
+      const cs = colors(item);
+      bt.setAttribute('role', 'radio');
+      bt.setAttribute('aria-label', item.name);
+      bt.title = item.name;
+      bt.setAttribute('aria-checked', String((save[field] || 0) === i));
+      bt.style.background = `linear-gradient(135deg, ${cs[0]} 0 50%, ${cs[1]} 50% 72%, ${cs[2] || cs[1]} 72%)`;
+      bt.addEventListener('click', () => { save[field] = i; persist(); refreshGarage(); refreshPlayerBike(); });
+      row.appendChild(bt);
+    });
+  };
+  pickRow('garageHelmets', HELMETS, 'helmet', h => [h.helmet, h.helmetA, h.helmetB]);
+  pickRow('garageOutfits', OUTFITS, 'outfit', o => [o.jacket, o.pants]);
   const ub = document.getElementById('upgradeBtn');
   ub.disabled = !next || save.cash < next.cost;
-  ub.textContent = next ? `Buy ${next.name}` : 'Maxed out';
+  ub.textContent = next ? `Buy ${next.name} (${money(next.cost)})` : 'Maxed out';
+  garageShow();
 }
 document.getElementById('upgradeBtn').addEventListener('click', () => {
   const next = BIKES[save.bike + 1];
   if (!next || save.cash < next.cost) return;
-  save.cash -= next.cost; save.bike++; persist(); refreshGarage();
+  save.cash -= next.cost; save.bike++; persist();
+  garageTier = save.bike;
+  refreshGarage();
+  ensureBike(tierKind(save.bike)).then(refreshPlayerBike);
 });
 document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => { Snd.init(); showScreen(b.dataset.go); }));
 document.getElementById('soundBtn').addEventListener('click', () => { save.sound = !save.sound; persist(); refreshMenu(); Snd.init(); });
@@ -2090,6 +2425,12 @@ mp.net.on('left', m => {
   if (mp.active && state === 'race') msg(`${r.name} left the race`);
 });
 mp.net.on('results', m => {
+  if (state === 'cut') {
+    // results came in mid-scene: end it here, keeping how the race really ended
+    mp.myStatus = cut.kind === 'busted' ? 'busted' : cut.kind === 'win' ? 'finished' : 'wrecked';
+    cut.kind = null; raceOver = true; state = 'results';
+    document.getElementById('game').style.filter = '';
+  }
   if (!mp.active) return;
   if (!raceOver) { raceOver = true; state = 'results'; mp.myStatus = 'dnf'; Snd.engine(0, false); }
   showMpResults(m.list);
@@ -2231,6 +2572,9 @@ requestAnimationFrame(loop);
       if (bikes.status === 'rejected') console.warn('Bike models failed to load, using built-in bikes.', bikes.reason);
       if (traffic.status === 'rejected') console.warn('Vehicle models failed to load, using built-in cars.', traffic.reason);
       if (state === 'attract') spawnActors();
+      if (document.getElementById('garage').classList.contains('on')) refreshGarage();
+      // then the player's own bike, if it is one of the big ones
+      if (bikes.status === 'fulfilled') ensureBike(tierKind(save.bike)).then(refreshPlayerBike);
     })
     .catch(err => console.warn('Bike models failed to load, using built-in bikes.', err))
     .finally(() => { raceBtn.disabled = false; raceBtn.textContent = 'Race'; });
@@ -2239,7 +2583,7 @@ requestAnimationFrame(loop);
 // Debug hook for automated checks.
 window.__ab = {
   get state() { return state; }, player, startRace, input, cop, save, mp,
-  get rivals() { return rivals; }, get cars() { return cars; }, get segs() { return segs; }, crash, runOver, get peds() { return peds; },
+  get rivals() { return rivals; }, get cars() { return cars; }, get segs() { return segs; }, get world() { return world; }, THREE, trackPos, groundAt, sceneryBase, crash, runOver, get peds() { return peds; },
   step(n) { for (let i = 0; i < n; i++) update(STEP); render(STEP); },
   tick(n) { for (let i = 0; i < n; i++) update(STEP); },
   info() { return renderer.info.render; },
