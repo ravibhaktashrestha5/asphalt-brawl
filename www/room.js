@@ -5,11 +5,11 @@
 //
 // A connection is any object with { id, room, readyState, send(text) }:
 // a ws socket on the computer, or an adapter over the phone's socket server.
-export function createRoomServer() {
+export function createRoomServer({ finishGrace = 45000 } = {}) {
   const MAX_PLAYERS = 8;
   const TRACKS = 5;
   const START_DELAY = 4000;      // ms between "start" and the green light
-  const FINISH_GRACE = 45000;    // ms the others get after the first rider finishes
+  const FINISH_GRACE = finishGrace;   // ms the others get after the first rider finishes
   const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
   const rooms = new Map();
@@ -84,6 +84,7 @@ export function createRoomServer() {
   function finalize(room) {
     if (room.state !== 'racing') return;
     clearTimeout(room.timer);
+    room.timer = null;             // so the next race arms its own grace timer
     const list = [...room.players.values()].map(p => ({ id: p.id, name: p.name, status: p.status || 'dnf', time: p.time, d: p.d }))
       .concat([...room.bots.values()].map(b => ({ id: b.id, name: b.name, cpu: true, status: b.status || 'racing', time: b.time, d: b.d })));   // CPU riders still out on the road
     list.sort((a, b) => {

@@ -41,6 +41,12 @@ export function createPhoneHost(plugin) {
     subs.push(await plugin.addListener('message', e => {
       const c = conns.get(String(e.id));
       if (!c) return;
+      // the same allowance as the computer server: about 40 messages a second
+      const now = Date.now();
+      c.bucket = Math.min(60, (c.bucket ?? 60) + (now - (c.last ?? now)) * 0.04);
+      c.last = now;
+      if (c.bucket < 1) return;
+      c.bucket--;
       let m;
       try { m = JSON.parse(e.data); } catch (err) { return; }
       if (m && typeof m.t === 'string') srv.handle(c, m);

@@ -163,3 +163,18 @@ test('computer server: two clients create, join and race over WebSocket', async 
   assert.equal((await b.wait('start')).grid.length, 2);
   a.ws.close(); b.ws.close();
 });
+
+test('room rules: the finish grace timer arms again in the second race', async () => {
+  const srv = createRoomServer({ finishGrace: 30 });
+  const a = conn(srv), b = conn(srv);
+  srv.handle(a, { t: 'create', name: 'A' });
+  const code = a.last('lobby').code;
+  srv.handle(b, { t: 'join', code, name: 'B' });
+  for (let race = 1; race <= 2; race++) {
+    srv.handle(a, { t: 'start' });
+    assert.equal(srv.rooms.get(code).state, 'racing');
+    srv.handle(a, { t: 'finish', status: 'finished', time: 60, d: 9000 });   // B never finishes
+    await tick(80);
+    assert.equal(srv.rooms.get(code).state, 'lobby', `race ${race} should close after the grace time`);
+  }
+});

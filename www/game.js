@@ -744,6 +744,45 @@ function buildTrack(t) {
     riverBed = groundY - 1.4; waterY = groundY + 0.3;
   }
   buildWorld(t);
+  const old = oldRoots; oldRoots = null;
+  if (old) freeUnused(old);
+}
+
+// Each build makes fresh canvas and cloned textures, lam() caches a material
+// per texture, and the bikes and crossings are rebuilt every race, so without
+// this every race start would keep the last race's geometry, textures and
+// materials alive for good. Once the new scene is up, whatever the old groups
+// used that the scene no longer does is freed. three.js re-uploads a disposed
+// texture, material or geometry if it is used again, so freeing a shared one
+// only costs a re-upload.
+let oldRoots = null;
+const TEX_KEYS = ['map', 'alphaMap', 'emissiveMap', 'normalMap', 'bumpMap', 'aoMap'];
+function freeUnused(roots) {
+  const mats = new Set(), geos = new Set(), skels = new Set();
+  for (const r of roots) if (r) r.traverse(o => {
+    if (o.geometry) geos.add(o.geometry);
+    if (o.skeleton) skels.add(o.skeleton);              // riders' bone textures
+    if (o.material) for (const m of [].concat(o.material)) mats.add(m);
+  });
+  const usedM = new Set(), usedG = new Set(), usedT = new Set(), usedS = new Set();
+  scene.traverse(o => {
+    if (o.geometry) usedG.add(o.geometry);
+    if (o.skeleton) usedS.add(o.skeleton);
+    if (o.material) for (const m of [].concat(o.material)) usedM.add(m);
+  });
+  for (const m of usedM) for (const k of TEX_KEYS) if (m[k]) usedT.add(m[k]);
+  for (const g of geos) if (!usedG.has(g) && !SHARED_GEOS.has(g)) g.dispose();
+  for (const k of skels) if (!usedS.has(k)) k.dispose();
+  const cached = new Map();
+  for (const [k, m] of matCache) cached.set(m, k);
+  for (const m of mats) {
+    if (usedM.has(m)) continue;
+    const stale = TEX_KEYS.map(k => m[k]).filter(x => x && !usedT.has(x));
+    if (cached.has(m) && !stale.length) continue;     // a shared cached colour material: keep it
+    if (cached.has(m)) matCache.delete(cached.get(m));
+    for (const x of stale) x.dispose();
+    m.dispose();
+  }
 }
 
 function disposeGroup(g) {
@@ -759,6 +798,7 @@ function ribbon(points, uvs, idx) {
 }
 
 function buildWorld(t) {
+  if (world) oldRoots = [world, sky, mountains];
   if (world) disposeGroup(world);
   world = new THREE.Group();
   scene.add(world);
@@ -1441,9 +1481,11 @@ function resetPlayer() {
   });
 }
 function spawnActors() {
+  const oldActors = actors;
   scene.remove(actors);
   actors = new THREE.Group();
   scene.add(actors);
+  queueMicrotask(() => freeUnused([oldActors]));   // once the new bikes are in
   const mk = look => (modelsReady() ? makeBikeGLB(look) : makeBike(look));
   player.mesh = mk(playerLook()); actors.add(player.mesh);
   for (const r of rivals) { r.mesh = mk(r); actors.add(r.mesh); }
@@ -1536,9 +1578,11 @@ const pedSignTex = () => tex('pedsign', () => canvasTex(128, 128, (g, w, h) => {
 }, { repeat: false }));
 function spawnPeds() {
   crossings = []; peds = [];
+  const oldZebra = zebraG;
   scene.remove(zebraG);
   zebraG = new THREE.Group();
   scene.add(zebraG);
+  queueMicrotask(() => freeUnused([oldZebra]));
   if (T.id === 'mustang') return;                        // no zebra crossings on the dirt trail
   const R = rng(T.seed * 13 + 5);
   const n = T.id === 'ringroad' ? 8 : 5;
@@ -3199,7 +3243,13 @@ function mpStopHost() {
   mp.host = null; mp.hostIps = [];
   h.stop();
 }
+let mpHostBusy = false;            // a second tap while the host starts is ignored
 async function mpHostHere() {
+  if (mpHostBusy) return;
+  mpHostBusy = true;
+  try { await mpHostStart(); } finally { mpHostBusy = false; }
+}
+async function mpHostStart() {
   const plugin = roomHostPlugin();
   if (!plugin) { mpStatus('Hosting a game needs the Android app.'); return; }
   const name = $('mpName').value.trim() || 'Rider';

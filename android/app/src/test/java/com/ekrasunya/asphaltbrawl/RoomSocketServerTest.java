@@ -86,18 +86,36 @@ public class RoomSocketServerTest {
             assertEquals("only-b", b.got.poll(5, TimeUnit.SECONDS));
             assertEquals(null, a.got.poll(300, TimeUnit.MILLISECONDS));
 
-            // oversized messages never reach the game
+            // an oversized message never reaches the game: the socket is closed
             StringBuilder big = new StringBuilder();
             for (int i = 0; i < 5000; i++) big.append('x');
             a.send(big.toString());
-            a.send("after");
-            assertEquals("msg 1 after", game.next());
-
-            a.closeBlocking();
             assertEquals("close 1", game.next());
             assertEquals(1, server.clientCount());
             b.closeBlocking();
             assertEquals("close 2", game.next());
+        } finally {
+            server.stop(1000);
+        }
+    }
+
+    @Test
+    public void turnsAwaySocketsBeyondTheLimit() throws Exception {
+        int port = freePort();
+        Recorder game = new Recorder();
+        RoomSocketServer server = new RoomSocketServer(port, game, 2);
+        server.startAndWait(5000);
+        try {
+            Client a = new Client(port), b = new Client(port), c = new Client(port);
+            assertTrue(a.connectBlocking(5, TimeUnit.SECONDS));
+            assertEquals("open 1", game.next());
+            assertTrue(b.connectBlocking(5, TimeUnit.SECONDS));
+            assertEquals("open 2", game.next());
+            c.connectBlocking(5, TimeUnit.SECONDS);
+            for (int i = 0; i < 50 && !c.isClosed(); i++) Thread.sleep(100);
+            assertTrue("the third socket should be closed", c.isClosed());
+            assertEquals(null, game.events.poll(300, TimeUnit.MILLISECONDS));
+            assertEquals(2, server.clientCount());
         } finally {
             server.stop(1000);
         }

@@ -1,10 +1,18 @@
 package com.ekrasunya.asphaltbrawl;
 
 import org.java_websocket.WebSocket;
+import org.java_websocket.drafts.Draft;
+import org.java_websocket.drafts.Draft_6455;
+import org.java_websocket.extensions.IExtension;
+import org.java_websocket.framing.CloseFrame;
 import org.java_websocket.handshake.ClientHandshake;
+import org.java_websocket.protocols.IProtocol;
+import org.java_websocket.protocols.Protocol;
 import org.java_websocket.server.WebSocketServer;
 
 import java.net.InetSocketAddress;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
@@ -24,20 +32,37 @@ public class RoomSocketServer extends WebSocketServer {
         void onClose(String id);
     }
 
-    private static final int MAX_MESSAGE = 4096;
+    // The same limit as the computer server's maxPayload. The draft enforces it
+    // while a frame (or a run of fragments) is read, before it is buffered, and
+    // closes the socket with 1009 when it is exceeded.
+    static final int MAX_MESSAGE = 4096;
+    // Eight riders and a few spare sockets for phones reconnecting.
+    static final int MAX_CLIENTS = 16;
 
     private final Listener listener;
+    private final int maxClients;
     private final Map<String, WebSocket> sockets = new ConcurrentHashMap<>();
     private final AtomicInteger nextId = new AtomicInteger(1);
     private final CountDownLatch ready = new CountDownLatch(1);
     private volatile Exception startError;
 
     public RoomSocketServer(int port, Listener listener) {
-        super(new InetSocketAddress(port));
+        this(port, listener, MAX_CLIENTS);
+    }
+
+    RoomSocketServer(int port, Listener listener, int maxClients) {
+        super(new InetSocketAddress(port), limitedDrafts());
         this.listener = listener;
+        this.maxClients = maxClients;
         setReuseAddr(true);
         setTcpNoDelay(true);
         setConnectionLostTimeout(20);   // drop phones that left the network
+    }
+
+    private static List<Draft> limitedDrafts() {
+        List<IExtension> ext = Collections.emptyList();
+        List<IProtocol> proto = Collections.singletonList(new Protocol(""));
+        return Collections.singletonList(new Draft_6455(ext, proto, MAX_MESSAGE));
     }
 
     /** Starts listening; throws if the port cannot be opened within the wait. */
@@ -65,6 +90,10 @@ public class RoomSocketServer extends WebSocketServer {
 
     @Override
     public void onOpen(WebSocket conn, ClientHandshake handshake) {
+        if (sockets.size() >= maxClients) {
+            conn.close(CloseFrame.TRY_AGAIN_LATER, "The game is full.");
+            return;                        // no id, so the game never hears of it
+        }
         String id = String.valueOf(nextId.getAndIncrement());
         conn.setAttachment(id);
         sockets.put(id, conn);
