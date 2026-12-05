@@ -133,6 +133,7 @@
       <button data-go="garage">Garage</button>
       <button data-go="help">How to play</button>
       <button id="soundBtn" aria-pressed="true">Sound: On</button>
+      <button data-music aria-pressed="true">Music: On</button>
     </div>
   </div>
 </section>
@@ -212,7 +213,7 @@
 <section id="pause" class="screen" aria-label="Paused">
   <div class="panel">
     <h2>Paused</h2>
-    <div class="row"><button class="primary" id="resumeBtn">Resume</button><button id="restartBtn">Restart</button><button id="quitBtn">Quit race</button></div>
+    <div class="row"><button class="primary" id="resumeBtn">Resume</button><button id="restartBtn">Restart</button><button id="quitBtn">Quit race</button><button data-music aria-pressed="true">Music: On</button></div>
   </div>
 </section>
 
@@ -235,7 +236,7 @@
 <button id="pauseBtn" aria-label="Pause">II</button>
 
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
-<script type="module" src="game.js?v=70"></script>
+<script type="module" src="game.js?v=71"></script>
 <noscript><p style="position:fixed;inset:auto 16px 16px">Asphalt Brawl needs JavaScript and WebGL.</p></noscript>
 <script>
   if ('serviceWorker' in navigator && location.protocol === 'https:') {

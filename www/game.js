@@ -173,7 +173,7 @@ const fmtTime = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0
 
 // ---------- save ----------
 function loadSave() {
-  const def = { cash: 0, bike: 0, unlocked: 0, best: {}, sound: true };
+  const def = { cash: 0, bike: 0, unlocked: 0, best: {}, sound: true, music: true };
   try {
     const s = JSON.parse(localStorage.getItem(SAVE_KEY));
     if (s && typeof s.cash === 'number') return Object.assign(def, s);
@@ -1477,7 +1477,7 @@ const Snd = {
     this.siren.g.gain.setTargetAtTime(target, this.ac.currentTime, 0.25);
   },
   // the road's music; vol 0..1
-  tune(id, vol) { if (this.music) this.music.want(save.sound ? id : null, vol); },
+  tune(id, vol) { if (this.music) this.music.want(save.sound && save.music !== false ? id : null, vol); },   // Sound off silences everything, Music off only the music
   noise(dur, vol, freq) {
     if (!this.ac || !save.sound) return;
     const ac = this.ac, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), t = ac.currentTime;
@@ -2823,6 +2823,8 @@ function refreshMenu() {
   document.querySelectorAll('[data-bike]').forEach(e => { e.textContent = BIKES[save.bike].name; });
   const sb = document.getElementById('soundBtn');
   sb.textContent = `Sound: ${save.sound ? 'On' : 'Off'}`; sb.setAttribute('aria-pressed', String(save.sound));
+  const musicOn = save.music !== false;
+  document.querySelectorAll('[data-music]').forEach(b => { b.textContent = `Music: ${musicOn ? 'On' : 'Off'}`; b.setAttribute('aria-pressed', String(musicOn)); });
 }
 function refreshTracks() {
   const list = document.getElementById('trackList');
@@ -3011,6 +3013,7 @@ function preloadNextBike() {
 }
 document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => { Snd.init(); showScreen(b.dataset.go); }));
 document.getElementById('soundBtn').addEventListener('click', () => { save.sound = !save.sound; persist(); refreshMenu(); Snd.init(); });
+document.querySelectorAll('[data-music]').forEach(b => b.addEventListener('click', () => { save.music = save.music === false; persist(); refreshMenu(); Snd.init(); }));
 function togglePause() {
   document.getElementById('restartBtn').hidden = mp.active;   // a room race goes on for everyone else
   if (mp.active && (state === 'race' || state === 'countdown')) {
@@ -3378,7 +3381,7 @@ requestAnimationFrame(loop);
 
 // Debug hook for automated checks.
 window.__ab = {
-  get state() { return state; }, player, startRace, input, cop, save, mp,
+  get state() { return state; }, player, startRace, input, cop, save, mp, Snd,
   get rivals() { return rivals; }, get cars() { return cars; }, get segs() { return segs; }, get world() { return world; }, THREE, trackPos, groundAt, sceneryBase, crash, runOver, get peds() { return peds; }, get rhinos() { return rhinos; }, get deer() { return deer; }, get terrainH() { return terrainH; }, get lakeLife() { return lakeLife; }, get mu() { return mu; },
   get camera() { return camera; }, get ring() { return ring; },
   step(n) { for (let i = 0; i < n; i++) update(STEP); render(STEP); },
