@@ -17,7 +17,7 @@ PORT=8787 ALLOWED_ORIGINS=https://ravibhaktashrestha5.github.io,https://localhos
 
 Run it behind HTTPS so browsers and the Android app can use `wss://` (a `https` page cannot open plain `ws://`). Typical setup on a VPS:
 
-1. Copy this folder to the server and run `npm ci --omit=dev`.
+1. Copy this folder and `www/room.js` to the server, keeping the layout (`server/` next to `www/room.js`, since the server imports `../www/room.js`), with the root `package.json` beside them so Node reads `room.js` as an ES module. Then run `npm ci --omit=dev` in `server/`.
 2. Keep it running with systemd or pm2, for example `pm2 start server.mjs --name asphalt-brawl -- ` with the env vars above.
 3. Put it behind Nginx or Caddy with TLS and WebSocket upgrade headers. Nginx location block:
 

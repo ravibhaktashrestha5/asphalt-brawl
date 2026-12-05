@@ -25,27 +25,47 @@ export function defaultServer() {
 }
 export const isNative = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 
-// In the Android app, listen for a room server announcing itself on the Wi-Fi.
-// Resolves to an address for the Server box ("192.168.1.5"), or '' if none.
+// In the Android app, listen for a room server (a computer, or a phone hosting
+// a game) announcing itself on the Wi-Fi or hotspot. Resolves to
+// { address, code, name } (address as typed in the Server box), or null.
 export async function findLanServer(timeout = 3000) {
-  if (!isNative()) return '';
+  if (!isNative()) return null;
   const C = window.Capacitor;
   const P = (C.Plugins && C.Plugins.LanDiscovery) || (C.registerPlugin && C.registerPlugin('LanDiscovery'));
-  if (!P || !P.find) return '';
+  if (!P || !P.find) return null;
   try {
     const r = await P.find({ timeout });
-    return r && r.host ? r.host + (r.port && r.port !== 8787 ? ':' + r.port : '') : '';
-  } catch (e) { return ''; }
+    if (!r || !r.host) return null;
+    return { address: r.host + (r.port && r.port !== 8787 ? ':' + r.port : ''), code: r.code || '', name: r.name || '' };
+  } catch (e) { return null; }
+}
+
+// Every game heard on the Wi-Fi or hotspot during the timeout: phones hosting
+// a room (with its code) and room servers on computers (no code).
+export async function scanLanGames(timeout = 2500) {
+  if (!isNative()) return [];
+  const C = window.Capacitor;
+  const P = (C.Plugins && C.Plugins.LanDiscovery) || (C.registerPlugin && C.registerPlugin('LanDiscovery'));
+  if (!P) return [];
+  try {
+    if (!P.scan) { const one = await findLanServer(timeout); return one ? [one] : []; }
+    const r = await P.scan({ timeout });
+    return ((r && r.games) || []).filter(g => g && g.host).map(g => ({
+      address: g.host + (g.port && g.port !== 8787 ? ':' + g.port : ''),
+      code: g.code || '', name: g.name || '', players: g.players | 0,
+    }));
+  } catch (e) { return []; }
 }
 
 export class Net {
   constructor() { this.ws = null; this.id = null; this.offset = 0; this.handlers = {}; }
+  // url: a ws:// or wss:// address, or a room hosted on this phone (anything with open())
   connect(url) {
     this.close();
     return new Promise((resolve, reject) => {
       let settled = false;
       let ws;
-      try { ws = new WebSocket(url); } catch (e) { reject(new Error('That server address is not valid.')); return; }
+      try { ws = typeof url === 'string' ? new WebSocket(url) : url.open(); } catch (e) { reject(new Error('That server address is not valid.')); return; }
       this.ws = ws;
       const timer = setTimeout(() => { if (!settled) { settled = true; reject(new Error('Could not reach the server.')); ws.close(); } }, 7000);
       ws.onopen = () => ws.send(JSON.stringify({ t: 'hello' }));
