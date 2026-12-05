@@ -12,6 +12,7 @@ import { TERAI_SPR, TERAI_BRIDGE, placeTeraiLandmarks, teraiPiece, makeRhinos, s
 import { MUSTANG_SPR, MUSTANG_HIT, MUSTANG_BOARDS, placeMustangLandmarks, MU_F, kagRise, mustangProfile, profileAt, buildKaliGandaki, buildMustangWalls, valleyNormals, makeMustangLife, makeMustangRange, mustangPiece } from './mustang.js';
 import { ILAM_GEO, ILAM_FOOT, ILAM_SPR, placeIlamLandmarks, ilamKanyamAt, ilamCurves, teaHedges, teaRowsDraw, teaBushDraw, ilamPiece, hillPieces } from './ilam.js';
 import { loadVehicles, vehiclesReady, makeVehicleGLB, pickModel } from './vehicles.js';
+import { createMusic } from './music.js';
 
 // ---------- logic constants (game units) ----------
 const SEG = 200, STEP = 1 / 60;
@@ -1416,29 +1417,67 @@ function makeCar(c) {
 }
 
 // ---------- audio ----------
+// One engine voice per bike class: base pitch and rev range, the two waveforms,
+// how open the exhaust sounds (filter), and the thump of the firing pulses.
+const ENGINES = [
+  { base: 30, range: 120, t1: 'square', t2: 'sawtooth', r2: 0.5, cut: 520, cutR: 600, am: 0.55, amR: 0.5, vol: 0.05 },    // Street 250: a single, thumping
+  { base: 52, range: 250, t1: 'sawtooth', t2: 'sawtooth', r2: 2.01, cut: 900, cutR: 1500, am: 0.08, amR: 1, vol: 0.042 }, // Sport 600: an inline four, revvy
+  { base: 40, range: 165, t1: 'sawtooth', t2: 'triangle', r2: 1.5, cut: 700, cutR: 900, am: 0.18, amR: 0.75, vol: 0.046 }, // Tourer 900: a smooth triple
+  { base: 22, range: 95, t1: 'sawtooth', t2: 'square', r2: 0.5, cut: 420, cutR: 420, am: 0.6, amR: 0.25, vol: 0.055 },    // Star 1110: a lumpy V-twin cruiser
+  { base: 64, range: 330, t1: 'sawtooth', t2: 'square', r2: 2, cut: 1300, cutR: 2600, am: 0.06, amR: 1, vol: 0.04 },      // Supersport 1250RR: a screamer
+];
 const Snd = {
-  ac: null, eng: null, noiseBuf: null,
+  ac: null, eng: null, noiseBuf: null, prof: ENGINES[0], siren: null, music: null,
   init() {
     if (this.ac) { if (this.ac.state === 'suspended') this.ac.resume(); return; }
     try {
       const ac = new (window.AudioContext || window.webkitAudioContext)();
       this.ac = ac;
-      const o = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain();
-      o.type = 'sawtooth'; o2.type = 'square'; f.type = 'lowpass'; f.frequency.value = 700; g.gain.value = 0;
-      o.connect(f); o2.connect(f); f.connect(g); g.connect(ac.destination); o.start(); o2.start();
-      this.eng = { o, o2, g };
+      const o = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), am = ac.createGain(), g = ac.createGain();
+      const lfo = ac.createOscillator(), lg = ac.createGain();
+      f.type = 'lowpass'; g.gain.value = 0;
+      o.connect(f); o2.connect(f); f.connect(am); am.connect(g); g.connect(ac.destination);
+      lfo.connect(lg); lg.connect(am.gain);
+      o.start(); o2.start(); lfo.start();
+      this.eng = { o, o2, f, am, lfo, lg, g };
+      this.setBike(save.bike);
+      // the police siren: a quiet wail that runs while they chase
+      const so = ac.createOscillator(), sl = ac.createOscillator(), sg = ac.createGain(), sv = ac.createGain();
+      so.type = 'sine'; so.frequency.value = 760; sl.frequency.value = 0.4; sg.gain.value = 230; sv.gain.value = 0;
+      sl.connect(sg); sg.connect(so.frequency); so.connect(sv); sv.connect(ac.destination); so.start(); sl.start();
+      this.siren = { g: sv, level: 0 };
+      this.music = createMusic(ac);
       const len = ac.sampleRate * 0.6, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       this.noiseBuf = buf;
     } catch (e) { this.ac = null; }
   },
+  setBike(i) {
+    this.prof = ENGINES[Math.max(0, Math.min(ENGINES.length - 1, i | 0))];
+    if (!this.eng) return;
+    const e = this.eng, p = this.prof;
+    e.o.type = p.t1; e.o2.type = p.t2;
+    e.am.gain.value = 1 - p.am / 2; e.lg.gain.value = p.am / 2;
+  },
   engine(pct, on) {
     if (!this.eng) return;
-    const t = this.ac.currentTime;
-    this.eng.o.frequency.setTargetAtTime(38 + pct * 150, t, 0.06);
-    this.eng.o2.frequency.setTargetAtTime(19 + pct * 75, t, 0.06);
-    this.eng.g.gain.setTargetAtTime(save.sound && on ? 0.045 + pct * 0.03 : 0, t, 0.08);
+    const t = this.ac.currentTime, e = this.eng, p = this.prof, f = p.base + pct * p.range;
+    e.o.frequency.setTargetAtTime(f, t, 0.06);
+    e.o2.frequency.setTargetAtTime(f * p.r2, t, 0.06);
+    e.lfo.frequency.setTargetAtTime(f * p.amR, t, 0.06);
+    e.f.frequency.setTargetAtTime(p.cut + pct * p.cutR, t, 0.08);
+    e.g.gain.setTargetAtTime(save.sound && on ? p.vol * (0.85 + pct * 0.6) : 0, t, 0.08);
   },
+  // v: 0..1 how close the police are; the siren stays very soft
+  sirenLevel(v) {
+    if (!this.siren) return;
+    const target = save.sound && v > 0 ? 0.014 * Math.min(v, 1) : 0;   // never a NaN into the AudioParam, which would throw every frame
+    if (Math.abs(target - this.siren.level) < 0.0005) return;
+    this.siren.level = target;
+    this.siren.g.gain.setTargetAtTime(target, this.ac.currentTime, 0.25);
+  },
+  // the road's music; vol 0..1
+  tune(id, vol) { if (this.music) this.music.want(save.sound ? id : null, vol); },
   noise(dur, vol, freq) {
     if (!this.ac || !save.sound) return;
     const ac = this.ac, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), t = ac.currentTime;
@@ -1456,7 +1495,7 @@ const Snd = {
   hit() { this.noise(0.15, 0.5, 1200); this.tone(90, 0.12, 0.25, 'triangle'); },
   whoosh() { this.noise(0.12, 0.15, 2500); },
   crash() { this.noise(0.6, 0.7, 900); this.tone(60, 0.4, 0.3, 'sawtooth'); },
-  siren() { if (!this.ac || !save.sound) return; for (let i = 0; i < 4; i++) setTimeout(() => this.tone(i % 2 ? 660 : 880, 0.28, 0.07, 'sine'), i * 300); },
+  sirenBurst() { if (!this.ac || !save.sound) return; for (let i = 0; i < 4; i++) setTimeout(() => this.tone(i % 2 ? 660 : 880, 0.28, 0.07, 'sine'), i * 300); },
   beep(hi) { this.tone(hi ? 880 : 440, 0.25, 0.15, 'square'); },
 };
 
@@ -1757,6 +1796,7 @@ function startRace(idx, room) {
   cut.kind = null; cut.last = null; document.getElementById('game').style.filter = '';
   trackIdx = idx; T = TRACKS[idx];
   setPlateZone(T.id); buildTrack(T); resetPlayer(); spawnCars(); spawnPeds();
+  Snd.setBike(save.bike);
   const R = rng(Date.now() & 0xffff);
   const gridD = i => startD - SEG * 2.6 * (i >> 1), gridX = i => (i % 2 ? 0.42 : -0.42);
   if (room) {
@@ -2087,7 +2127,7 @@ function updateCop(dt) {
   if (!c.active) {
     if (raceTime >= copNext) {
       Object.assign(c, { active: true, d: p.d - SEG * 80, x: 0, speed: p.speed * 0.9, hp: c.maxhp, down: 0, swing: 0, cool: 2, arrest: false, ang: 0, lean: 0, wob: 0, side: 1, dmgMul: 1 });
-      msg('POLICE ON YOUR TAIL!'); Snd.siren();
+      msg('POLICE ON YOUR TAIL!');
     }
     return;
   }
@@ -2122,7 +2162,7 @@ function startCut(kind) {
   cut.kind = kind; cut.t = 0; state = 'cut';
   input.left = input.right = input.gas = input.brake = false;
   Snd.engine(0, false);
-  if (kind === 'busted') Snd.siren();
+  if (kind === 'busted') Snd.sirenBurst();
   else if (kind === 'win') {
     // victory jingle and a burst of confetti
     [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => Snd.tone(f, i === 3 ? 0.6 : 0.18, 0.12, 'square'), i * 160));
@@ -2280,6 +2320,12 @@ function cutPose(e, u) {
   return true;
 }
 function update(dt) {
+  // music for the road while racing, quieter on the results and pause screens
+  const racing = state === 'race' || state === 'countdown' || state === 'cut';
+  Snd.tune(racing || state === 'results' || state.startsWith('paused') ? T.id : null, racing ? 1 : 0.45);
+  // the siren, softer the further back the police are
+  const copNear = state === 'race' && cop.active && !(cop.down > 0) ? clamp(1 - (player.d - cop.d) / (SEG * 160), 0.2, 1) : 0;
+  Snd.sirenLevel(copNear);
   frame++;
   if (shake > 0) shake = Math.max(0, shake - dt * 3);
   if (flash > 0) flash -= dt;
@@ -2981,6 +3027,11 @@ document.getElementById('quitBtn').addEventListener('click', () => {
   startAttract(); showScreen('menu');
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden && (state === 'race' || state === 'countdown')) togglePause(); });
+// no music or engine from a phone in someone's pocket: hold the audio while the game is hidden
+document.addEventListener('visibilitychange', () => {
+  if (!Snd.ac) return;
+  if (document.hidden) Snd.ac.suspend().catch(() => {}); else Snd.ac.resume().catch(() => {});
+});
 
 // ---------- online rooms ----------
 const $ = id => document.getElementById(id);

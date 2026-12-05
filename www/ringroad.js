@@ -151,7 +151,18 @@ export function placeRingLandmarks(segs, N, finishI, R, tp) {
   }
   const bridges = BRIDGES.map(([f, name]) => ({ i: at(f), b0: at(f) - BR_HALF, b1: at(f) + BR_HALF, name }));
   const air = [at(AIRPORT[0]), at(AIRPORT[1])];
-  const park = at(0.865), hosp = at(0.765), stupa = at(0.66);
+  // the bus park yard runs 80 m back from the road, so it needs a straight
+  // stretch: on a bend its side wall would swing out across the lanes
+  const straightest = (c, span, half) => {
+    let best = c, bs = Infinity;
+    for (let i = c - span; i <= c + span; i++) {
+      let sc = 0;
+      for (let k = i - half; k <= i + half; k++) sc += Math.abs((segs[k] && segs[k].curve) || 0);
+      if (sc < bs) { bs = sc; best = i; }
+    }
+    return best;
+  };
+  const park = straightest(at(0.865), 70, 46), hosp = at(0.765), stupa = at(0.66);
   // the Ek Ra Sunya office, with the Balkumari temple beside it, just short of the Balkumari bridge
   const ek = at(BRIDGES[3][0]) - BR_HALF - 34;
   // where the footpaths and median break: side roads and the bridges' own decks
@@ -973,6 +984,20 @@ const eyesTex = canvasTex => canvasTex(256, 192, (g, w, h) => {
   g.beginPath(); g.moveTo(w / 2 + 8, 112); g.quadraticCurveTo(w / 2 - 18, 132, w / 2, 150); g.quadraticCurveTo(w / 2 + 14, 166, w / 2 - 6, 178); g.stroke();
   g.fillStyle = '#a8241c'; g.beginPath(); g.arc(w / 2, 60, 7, 0, Math.PI * 2); g.fill();
 }, { repeat: false });
+// Swayambhu's dome: whitewash with the ring of saffron lotus petals thrown
+// down from the harmika
+const domeTex = canvasTex => canvasTex(512, 256, (g, w, h) => {
+  g.fillStyle = '#f6f4ee'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#e9a43a'; g.fillRect(0, 0, w, 10);
+  g.lineCap = 'round';
+  for (let i = 0; i < 16; i++) {
+    const x0 = i * w / 16, x1 = x0 + w / 16, xc = (x0 + x1) / 2;
+    g.strokeStyle = i % 2 ? '#e9a43a' : '#e28a2c'; g.lineWidth = 9;
+    g.beginPath(); g.moveTo(x0 + 2, 6); g.quadraticCurveTo(xc, h * 0.62, x1 - 2, 6); g.stroke();
+    g.strokeStyle = 'rgba(233,164,58,0.55)'; g.lineWidth = 4;
+    g.beginPath(); g.moveTo(xc, 8); g.lineTo(xc + (i % 3 - 1) * 3, h * 0.2 + (i % 4) * 6); g.stroke();
+  }
+}, { repeat: false });
 // height of the Lathe hill profile at fraction q of its radius
 const HL = [[1, 0], [0.86, 0.1], [0.68, 0.3], [0.5, 0.55], [0.36, 0.8], [0.24, 0.95], [0.18, 1]];
 const hillAt = q => { for (let i = 1; i < HL.length; i++) if (q >= HL[i][0]) { const [r0, h0] = HL[i - 1], [r1, h1] = HL[i]; return h0 + (h1 - h0) * (r0 - q) / (r0 - r1); } return 1; };
@@ -989,26 +1014,63 @@ export function ringPiece(s, d, P, ry, api) {
   const txt = (key, text, opts, lx, y, lz, w, h, ry2 = 0) => sign('kr' + key, text, opts, lx, y, lz, w, h, ry2);
   const eyes = () => texMat('kr-eyes', () => eyesTex(canvasTex));
   // a stupa: white dome on a base, the gilt harmika with the eyes on four sides, the spire of thirteen rings and the parasol
-  const stupa = (lx, y0, lz, R, flags) => {
+  // big: the Swayambhu details (saffron petals on the dome, the shrines of
+  // the five Buddhas round its foot, the ring of prayer wheels, a gilt torana
+  // over each face of the harmika, the parasol and finial, flags out to posts
+  // at the edge of the terrace); ya turns the eyes toward the viewer
+  const stupa = (lx, y0, lz, R, flags, ya = 0, big = false) => {
     const hb = R * 0.12;
     c24(lx, y0, lz, R * 2.5, hb, R * 2.5, '#efece4');
-    dome(lx, y0 + hb, lz, R * 2, R * 1.05, R * 2, '#f6f4ee');
+    if (big) {
+      b('kr-sdome', POKHARA_GEO.dome, texMat('kr-sdome', () => domeTex(canvasTex)), false).add(M(Q, ry, lx, y0 + hb, lz, R * 2, R * 1.05, R * 2, 0, 0, ya));
+      c24(lx, y0 + hb, lz, R * 2.12, R * 0.08, R * 2.12, '#8a2a1c');                 // prayer wheels in their red gallery
+      c24(lx, y0 + hb + R * 0.08, lz, R * 2.14, R * 0.012, R * 2.14, '#c9a040');
+      for (let k = 0; k < 5; k++) {
+        // a gilt shrine against the dome, under its own little roof
+        const a = ya + (k < 4 ? k * Math.PI / 2 : Math.PI / 4), ex = Math.sin(a) * R, ez = Math.cos(a) * R, sy = y0 + hb;
+        boxC(lx + ex, sy + R * 0.16, lz + ez, R * 0.24, R * 0.3, R * 0.1, '#7a1e16', 0, 0, a);
+        boxC(lx + ex * 1.01, sy + R * 0.15, lz + ez * 1.01, R * 0.17, R * 0.24, R * 0.1, '#d9a83e', 0, 0, a);
+        b('kr-roof', G.roof, tint).add(M(Q, ry, lx + ex * 1.01, sy + R * 0.31, lz + ez * 1.01, R * 0.3, R * 0.08, R * 0.16, 0, 0, a), col('#c99a2e'));
+      }
+    } else dome(lx, y0 + hb, lz, R * 2, R * 1.05, R * 2, '#f6f4ee');
     const hy = y0 + hb + R * 0.48, hw = R * 0.42, hh = R * 0.34;
-    box(lx, hy, lz, hw, hh, hw, '#d6a84a');
+    box(lx, hy, lz, hw, hh, hw, '#d6a84a', 0, 0, ya);
     for (let k = 0; k < 4; k++) {
-      const a = k * Math.PI / 2, ex = Math.sin(a) * (hw / 2 + 0.03), ez = Math.cos(a) * (hw / 2 + 0.03);
+      const a = ya + k * Math.PI / 2, ex = Math.sin(a) * (hw / 2 + 0.03), ez = Math.cos(a) * (hw / 2 + 0.03);
       b('kr-eyes', G.plane, eyes(), false).add(M(Q, ry, lx + ex, hy + hh / 2, lz + ez, hw * 0.98, hh * 0.98, 1, 0, 0, a));
     }
-    box(lx, hy + hh, lz, hw * 1.25, hh * 0.15, hw * 1.25, '#b8862e');
+    box(lx, hy + hh, lz, hw * 1.25, hh * 0.15, hw * 1.25, '#b8862e', 0, 0, ya);
     let y = hy + hh * 1.15;
-    for (let k = 0; k < 13; k++) { const f = 1 - k / 15; c24(lx, y, lz, hw * 0.95 * f, R * 0.06, hw * 0.95 * f, k % 2 ? '#e3b23c' : '#c99a2e'); y += R * 0.062; }
-    cone(lx, y, lz, hw * 0.9, R * 0.12, hw * 0.9, '#e3b23c');
-    cyl(lx, y + R * 0.1, lz, R * 0.03, R * 0.22, R * 0.03, '#e3b23c');
+    if (big) for (let k = 0; k < 4; k++) {
+      // the pentagonal torana: a gilt panel with a pointed top, leaning on the tiers
+      const a = ya + k * Math.PI / 2, ex = Math.sin(a) * hw * 0.5, ez = Math.cos(a) * hw * 0.5, ty = y + R * 0.14;
+      boxC(lx + ex, ty, lz + ez, hw * 0.62, R * 0.26, R * 0.03, '#e3b23c', 0, 0, a);
+      boxC(lx + ex, ty + R * 0.13, lz + ez, hw * 0.44, hw * 0.44, R * 0.03, '#e3b23c', 0, Math.PI / 4, a);
+      boxC(lx + ex * 1.04, ty, lz + ez * 1.04, hw * 0.3, R * 0.14, R * 0.02, '#8a2a1c', 0, 0, a);
+    }
+    const tiers = big ? 0.075 : 0.062;
+    for (let k = 0; k < 13; k++) { const f = 1 - k / 15; c24(lx, y, lz, hw * 0.95 * f, R * tiers * 0.95, hw * 0.95 * f, k % 2 ? '#e3b23c' : '#c99a2e'); y += R * tiers; }
+    if (big) {
+      // the parasol with its fringe, then the gajur finial
+      cyl(lx, y, lz, R * 0.05, R * 0.1, R * 0.05, '#e3b23c');
+      cone(lx, y + R * 0.09, lz, hw * 1.5, R * 0.1, hw * 1.5, '#e3b23c');
+      c24(lx, y + R * 0.06, lz, hw * 1.5, R * 0.035, hw * 1.5, '#c99a2e');
+      sph(lx, y + R * 0.22, lz, R * 0.09, R * 0.09, R * 0.09, '#e3b23c');
+      cone(lx, y + R * 0.25, lz, R * 0.07, R * 0.2, R * 0.07, '#e3b23c');
+      y += R * 0.1;
+    } else {
+      cone(lx, y, lz, hw * 0.9, R * 0.12, hw * 0.9, '#e3b23c');
+      cyl(lx, y + R * 0.1, lz, R * 0.03, R * 0.22, R * 0.03, '#e3b23c');
+    }
     if (flags) {
-      // prayer flags strung from the spire down to the base
-      const ty = y - R * 0.1, cols = ['#1f5fd1', '#f4f4f4', '#d6262b', '#1f9d4c', '#f6c623'];
+      // prayer flags strung from the spire down to the base (out to posts on the terrace for the big one)
+      const ty = y - R * 0.1, cols = ['#1f5fd1', '#f4f4f4', '#d6262b', '#1f9d4c', '#f6c623'], far = big ? 2.05 : 1.25;
+      if (big) for (let k = 0; k < flags; k++) {
+        const a = k * Math.PI * 2 / flags + 0.3;
+        cyl(lx + Math.sin(a) * R * far, y0, lz + Math.cos(a) * R * far, 0.18, 3.4, 0.18, '#6a5a48');
+      }
       for (let k = 0; k < flags; k++) {
-        const a = k * Math.PI * 2 / flags + 0.3, ex = lx + Math.sin(a) * R * 1.25, ez = lz + Math.cos(a) * R * 1.25, ey = y0 + hb + 0.5;
+        const a = k * Math.PI * 2 / flags + 0.3, ex = lx + Math.sin(a) * R * far, ez = lz + Math.cos(a) * R * far, ey = big ? y0 + 3.3 : y0 + hb + 0.5;
         for (let q = 1; q < 12; q++) {
           const f = q / 12, sag = Math.sin(Math.PI * f) * R * 0.08;
           b('kr-flag', G.boxC, tint, false).add(M(Q, ry, lx + (ex - lx) * f, ty + (ey - ty) * f - sag, lz + (ez - lz) * f, R * 0.05, R * 0.06, R * 0.012, 0, 0, a), col(cols[q % 5]));
@@ -1470,22 +1532,106 @@ export function ringPiece(s, d, P, ry, api) {
     case 'swayambhu': {
       // Swayambhu: the stupa on its wooded hill west of the city, white dome,
       // gilt spire and flags, the two white shikharas beside it, the long stair up
+      // After the photographs: the terrace on the hilltop paved in stone,
+      // the stupa in the middle with its eyes looking east over the city, the
+      // great gilt vajra on its drum at the head of the eastern stairway, the
+      // white shikharas of Pratappur and Anantapur either side of it, small
+      // chaityas, the Harati temple and the monasteries round the edge, and
+      // the long straight stair down the wooded hill to a gate at its foot.
       setChunk(-1);
       const H = 78, rad = 150, y0 = groundY - 0.5;
+      // site frame: v points from the stupa toward the road (east, the stair), u across
+      const cr = Math.cos(ry), sr = Math.sin(ry), dx = P.x - Q.x, dz = P.z - Q.z;
+      const fa = Math.atan2(dx * cr - dz * sr, dx * sr + dz * cr), cf = Math.cos(fa), sf = Math.sin(fa);
+      const S = (u, v) => [u * cf + v * sf, -u * sf + v * cf];
+      const sb = (u, y, v, sx, sy, sz, c, ry2 = 0) => { const [x, z] = S(u, v); box(x, y, z, sx, sy, sz, c, 0, 0, fa + ry2); };
+      const sp = (fn, u, y, v, ...rest) => { const [x, z] = S(u, v); fn(x, y, z, ...rest); };
+      const sroof = (u, y, v, sx, sy, sz, c) => { const [x, z] = S(u, v); b('kr-roof', G.roof, tint).add(M(Q, ry, x, y, z, sx, sy, sz, 0, 0, fa), col(c)); };
       geo('hill', POKHARA_GEO.hill, 0, y0, 0, rad, H, rad, '#3b6a33');
-      const top = y0 + H;
-      for (let k = 0; k < 160; k++) {
-        const a = k * 2.399, q = 0.2 + ((k * 37) % 70) / 70 * 0.78, sz = 7 + (k % 5) * 2;
-        sph(Math.cos(a) * q * rad, y0 + hillAt(q) * H - 1 + sz * 0.1, Math.sin(a) * q * rad, sz, sz * 0.8, sz, ['#2f5a2a', '#36652f', '#2a4f27', '#3f6e34'][k % 4]);
+      const top = y0 + H, fl = top + 0.4, TR = 37;
+      const hillY = r => y0 + hillAt(Math.min(1, r / rad)) * H;
+      for (let k = 0; k < 190; k++) {
+        const a = k * 2.399, q = 0.27 + ((k * 37) % 70) / 70 * 0.71, sz = 7 + (k % 5) * 2, u = Math.cos(a) * q * rad, v = Math.sin(a) * q * rad;
+        if (Math.abs(u) < 9 + sz * 0.5 && v > 0) continue;                       // keep the stairway clear
+        sp(sph, u, hillY(q * rad) - 1 + sz * 0.1, v, sz, sz * 0.8, sz, ['#2f5a2a', '#36652f', '#2a4f27', '#3f6e34'][k % 4]);
       }
-      box(0, top - 0.2, 0, 58, 0.6, 58, '#c9c2b4');
-      stupa(0, top + 0.4, 0, 13, 14);
+      // the terrace: a stone retaining drum, the paving and a low parapet broken for the stair
+      c24(0, top - 8, 0, TR * 2, 8.2, TR * 2, '#9c9486');
+      c24(0, top + 0.2, 0, TR * 2 - 0.4, 0.2, TR * 2 - 0.4, '#c9c2b4');
+      for (let k = 0; k < 26; k++) {
+        const th = (k + 0.5) * Math.PI * 2 / 26;
+        if (Math.abs(Math.sin(th)) < 0.2 && Math.cos(th) > 0) continue;
+        sb(TR * Math.sin(th), fl, TR * Math.cos(th), 9.2, 0.9, 0.6, '#b3ab9c', th);
+      }
+      // the stupa, its eyes to the east
+      const R = 15, sv = -5;
+      sp(stupa, 0, fl, sv, R, 24, fa, true);
+      // the vajra on its drum, and the two shikharas beside it
+      sp(c24, 0, fl, 19, 5.4, 1.5, 5.4, '#3a3430');
+      sp(c24, 0, fl + 1.5, 19, 5.6, 0.18, 5.6, '#c99a2e');
+      {
+        const [x, z] = S(0, 19), vy = fl + 2.6;
+        sph(x, vy, z, 1.3, 1.3, 1.3, '#e3b23c');
+        for (const sd of [-1, 1]) {
+          const [bx, bz] = S(0, 19 + sd * 0.7), [tx, tz] = S(0, 19 + sd * 2.5);
+          sph(bx, vy, bz, 1.1, 1.1, 1.1, '#d6a84a');
+          b('kr-cone', ILAM_GEO.cone8, tint).add(M(Q, ry, bx, vy, bz, 1.7, 2.1, 1.7, sd * Math.PI / 2, 0, fa), col('#e3b23c'));
+          sph(tx, vy, tz, 0.5, 0.5, 0.5, '#e3b23c');
+        }
+      }
       for (const sd of [-1, 1]) {
-        box(sd * 20, top + 0.4, -14, 4, 3, 4, '#f2efe8');
-        cone(sd * 20, top + 3.4, -14, 4.2, 9, 4.2, '#f2efe8');
-        cone(sd * 20, top + 12.2, -14, 0.8, 1.6, 0.8, '#d6a84a');
+        const u = sd * 10, v = 19;
+        sb(u, fl, v, 5.2, 0.8, 5.2, '#d8d2c4');
+        sb(u, fl + 0.8, v, 4.4, 4.2, 4.4, '#f4f1ea');
+        sb(u, fl + 2.2, v + 2.25, 1.4, 2.2, 0.15, '#5a2a1a');                    // the door
+        let ty = fl + 5, w = 4.0;
+        for (let k = 0; k < 7; k++) { sb(u, ty, v, w, 1.15, w, k % 2 ? '#ece8de' : '#f6f3ec'); ty += 1.15; w *= 0.86; }
+        sp(sph, u, ty - 0.15, v, w * 1.5, 0.7, w * 1.5, '#e3b23c');            // the amalaka
+        sp(cone, u, ty + 0.3, v, 0.7, 1.8, 0.7, '#e3b23c');
       }
-      box(0, y0 + H * 0.45, rad * 0.45, 5, 0.3, rad * 0.62, '#b8b0a2', -0.62);
+      // small chaityas round the stupa
+      for (const [u, v] of [[-13, -27], [-2, -29], [9, -28], [-29, 9], [-20, 22], [17, 25], [-17, 26], [30, -10], [-31, -3]]) {
+        sp(c24, u, fl, v, 3.6, 0.6, 3.6, '#d8d2c4');
+        sp(stupa, u, fl + 0.6, v, 1.4, 0, fa, false);
+      }
+      // the Harati temple: a small two-roofed pagoda in brick, its roofs gilt copper
+      {
+        const u = 21, v = -19;
+        sb(u, fl, v, 7, 0.6, 7, '#a89f8c');
+        sb(u, fl + 0.6, v, 5, 4, 5, '#8a3a22');
+        sroof(u, fl + 4.6, v, 8.4, 2.2, 8.4, '#c99a2e');
+        sb(u, fl + 6.4, v, 3.4, 2, 3.4, '#8a3a22');
+        sroof(u, fl + 8.4, v, 5.6, 1.8, 5.6, '#c99a2e');
+        sp(cone, u, fl + 10.1, v, 0.6, 1.5, 0.6, '#e3b23c');
+      }
+      // the monasteries: white walls, a deep red band under the eaves, gilt roof ornaments
+      for (const [u, v, w, dpt] of [[-25, -12, 9, 18], [25, 7, 8, 13]]) {
+        sb(u, fl, v, w, 7, dpt, '#f2efe8');
+        sb(u, fl + 5.6, v, w + 0.1, 1.2, dpt + 0.1, '#7a1e16');
+        sb(u, fl + 7, v, w + 1.2, 0.4, dpt + 1.2, '#5a4a3a');
+        for (let k = -1; k <= 1; k++) sp(cone, u, fl + 7.4, v + k * dpt * 0.3, 0.8, 1.4, 0.8, '#e3b23c');
+        for (let k = 0; k < 4; k++) sb(u + Math.sign(-u) * (w / 2 + 0.03), fl + 2.4, v - dpt * 0.36 + k * dpt * 0.24, 0.1, 1.6, 1.2, '#3a2a20');
+      }
+      // monkeys on the parapet
+      for (let k = 0; k < 9; k++) {
+        const th = 0.5 + k * 0.67, [x, z] = S(TR * Math.sin(th), TR * Math.cos(th));
+        boxC(x, fl + 1.2, z, 0.45, 0.5, 0.75, '#5a4a3a', 0, 0, th * 3);
+        sph(x, fl + 1.35, z, 0.36, 0.36, 0.36, '#6a5a48');
+      }
+      // the eastern stairway, built out from the terrace and then laid on the hill, walls each side
+      const stairY = v => Math.max(hillY(v) + 0.3, fl - (v - TR) * 0.95);
+      for (let v = TR - 0.6; v < rad - 4; v += 1.3) {
+        const t = stairY(v - 0.65), lo = hillY(v + 0.65) - 2;
+        sb(0, lo, v, 6.4, t - lo, 1.32, '#8f877a');
+        for (const sd of [-1, 1]) sb(sd * 3.6, lo, v, 0.8, t - lo + 0.8, 1.32, '#7a7266');
+      }
+      // the gate at the foot of the stair
+      {
+        const v = rad - 2, gy0 = hillY(v);
+        for (const sd of [-1, 1]) sb(sd * 3.8, gy0, v, 0.9, 6, 0.9, '#8a2a1c');
+        sb(0, gy0 + 6, v, 9.2, 1.1, 1.3, '#c99a2e');
+        sroof(0, gy0 + 7.1, v, 10, 1.2, 2, '#c99a2e');
+      }
       setChunk(chunkOf(d));
       break;
     }
