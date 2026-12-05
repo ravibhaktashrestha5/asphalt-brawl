@@ -9,6 +9,7 @@ import { RHINO_GEOS, DEER_GEOS } from './rhino.js';
 import { POKHARA_SPR, POKHARA_BOARDS, POKHARA_GEO, makeAnnapurna, placePokharaLandmarks, pokharaPiece, makeLakeLife } from './pokhara.js';
 import { RING_SPR, RING_HIT, RING_BOARDS, RING_GEOM, ringStraights, ringCurves, ringSlopes, ringGrades, placeRingLandmarks, ringSigns, buildRingStreet, buildRingGrade, buildRingRivers, buildRingCity, makeRingLife, makeValleyRim, ringPiece } from './ringroad.js';
 import { TERAI_SPR, TERAI_BRIDGE, placeTeraiLandmarks, teraiPiece, makeRhinos, stepRhino, makeDeer, stepDeer } from './terai.js';
+import { MUSTANG_SPR, MUSTANG_HIT, MUSTANG_BOARDS, placeMustangLandmarks, MU_F, kagRise, mustangProfile, profileAt, buildKaliGandaki, buildMustangWalls, valleyNormals, makeMustangLife, makeMustangRange, mustangPiece } from './mustang.js';
 import { ILAM_GEO, ILAM_FOOT, ILAM_SPR, placeIlamLandmarks, ilamKanyamAt, ilamCurves, teaHedges, teaRowsDraw, teaBushDraw, ilamPiece, hillPieces } from './ilam.js';
 import { loadVehicles, vehiclesReady, makeVehicleGLB, pickModel } from './vehicles.js';
 
@@ -139,14 +140,14 @@ const TRACKS = [
     density: 0, milestone: 'KTM', boards: RING_BOARDS,
   },
   {
-    id: 'mustang', name: 'Mustang Trail', place: 'Jomsom, Mustang',
-    blurb: 'Dust, wind and the highest peaks on Earth. The toughest riders race here.',
-    segs: 4200, seed: 64, curve: 5, hill: 60, straight: 0.2,
+    id: 'mustang', name: 'Mustang Trail', place: 'Jomsom to Kagbeni, Mustang',
+    blurb: 'Up the Kali Gandaki from Jomsom airport: Twin Otters on the runway, the river bridge, the gravel riverbed, Kagbeni and its red monastery, then the climb towards Muktinath. The toughest riders race here.',
+    segs: 4200, seed: 64, curve: 2.6, hill: 9, straight: 0.35, mustang: true,
     skill: 1.14, cars: 14, oncoming: 10, copAfter: 40, prize: [3500, 2000, 1300, 600],
-    sky: ['#2a66b8', '#b9d4ee'], fog: '#c8d3df', fogNear: 120, fogFar: 1100, peaks: 1.4, sun: 1.25,
-    ground: 'dirt', grass: ['#b08e68', '#9d7d5a'], road: 'dirt', lane: null, rumble: ['#9a7c5c', '#8a6e50'],
-    hills: 'dirt', near: ['rock', 'rock', 'chorten', 'mani', 'flags', 'billboard'], far: ['rock', 'cliff', 'chorten', 'cliff'],
-    density: 0.4, milestone: 'JOMSOM', boards: CHIYA_BOARDS,
+    sky: ['#2a5bb0', '#b9d0e8'], fog: '#c9d2da', fogNear: 500, fogFar: 3000, peaks: 1.4, sun: 1.25,
+    ground: 'dirt', grass: ['#a8967c', '#978670'], road: 'dirt', lane: null, rumble: ['#9a7c5c', '#8a6e50'],
+    hills: 'dirt', near: ['rock', 'shrub', 'shrub', 'rock', 'flags', 'billboard'], far: ['rock', 'cliff', 'shrub', 'cliff'],
+    density: 0.4, milestone: 'MUKTINATH', boards: MUSTANG_BOARDS,
   },
 ];
 
@@ -497,6 +498,7 @@ function groundNat(i, y, w, off) {
   // Pokhara: a paved promenade at road level, then the stone wall down into Phewa Lake
   if (T.lake && off < 0) return w <= ROAD_W + 7 ? y : lerp(y, lakeY - 1.2, Math.min(1, (w - ROAD_W - 7) / 4));
   if (T.river && off < 0) return y - 5 * Math.min(1, (w - ROAD_W) / 9);
+  if (mu) return profileAt(mustangProfile(mu, i, Math.sign(off), y, muBed[i]), w);
   const fl = T.ring ? 60 : 26, sl = T.ring ? 70 : 64;
   if (w <= ROAD_W + fl) return y;
   return y + (groundY - y) * Math.min(1, (w - ROAD_W - fl) / sl);
@@ -570,9 +572,10 @@ const SPR = {
   ...TERAI_SPR,
   ...POKHARA_SPR,
   ...RING_SPR,
+  ...MUSTANG_SPR,
 };
 // Length along the road that a rider crashes into, for things longer than a segment or two
-const HIT_LEN = { ...RING_HIT, lhotel: 9.4, chautari: 5, bcity: 9.4, airport: 44, tharu: 8, house: 8.5, ilamhouse: 8, pagoda: 9.5, parkgate: 11, rhinochowk: 9, afence: 12, dhaba: 6, cliff: 20, mani: 11 };
+const HIT_LEN = { ...RING_HIT, ...MUSTANG_HIT, lhotel: 9.4, chautari: 5, bcity: 9.4, airport: 44, tharu: 8, house: 8.5, ilamhouse: 8, pagoda: 9.5, parkgate: 11, rhinochowk: 9, afence: 12, dhaba: 6, cliff: 20, mani: 11 };
 // Footprints that keep the Ilam tea rows clear of whatever stands beside the road.
 const HEDGE_FOOT = { ...FOOT, ...ILAM_FOOT, billboard: [9, 2], flags: [15, 2], milestone: [1, 1], chev: [1, 1] };
 let ilamBazaar = null, ilamHills = [];
@@ -583,6 +586,8 @@ let terai = null, dip = null, riverBed = 0, waterY = 0, rhinos = [], deer = [], 
 let lakeY = 0, terrainH = null, pokhara = null, lakeLife = null;
 // Kathmandu: where the junctions, bridges and landmarks of the Ring Road fall, and the planes over the airport
 let ring = null, ringLife = null;
+// Mustang: the river side terrace and gravel bed, the airport, and the planes
+let mu = null, muBed = null, muLife = null;
 
 function buildTrack(t) {
   segs = [];
@@ -616,6 +621,12 @@ function buildTrack(t) {
     const sl = ringSlopes(N);
     for (let i = 0; i < N; i++) { segs[i].y1 += sl[i] / MY; segs[i].y2 += sl[i + 1] / MY; }
   }
+  // Mustang: past Kagbeni the road climbs the dry valley towards Muktinath
+  if (t.mustang) {
+    const c0 = Math.floor(N * MU_F.climb);
+    const rise = i => { const k = Math.max(0, i - c0) * SEGM; return k < 120 ? k * k / 240 * 0.075 : (k - 60) * 0.075; };
+    for (let i = 0; i < N; i++) { segs[i].y1 += (rise(i) + kagRise(N, i)) / MY; segs[i].y2 += (rise(i + 1) + kagRise(N, i + 1)) / MY; }
+  }
   // Ilam: the bend in front of the Kanyam viewpoint
   if (t.ilam) {
     segs.kanyamI = ilamKanyamAt(segs, N);
@@ -623,7 +634,7 @@ function buildTrack(t) {
   }
   // the Narayani bridge, and the Ring Road's bridges and airport fence, run dead
   // straight and evenly graded, with a run-up at each end
-  const straights = t.ring ? ringStraights(N) : [];
+  const straights = t.ring ? ringStraights(N) : t.mustang ? [[18, 690], [Math.floor(N * MU_F.bridge) - 60, Math.floor(N * MU_F.bridge) + 60], [Math.floor(finishD / SEG) - 520, N - 1], [Math.floor(N * MU_F.kag) - 200, Math.floor(N * MU_F.kag) + 140]] : [];
   if (t.terai) {
     const bc = Math.floor(finishD / SEG) - TERAI_BRIDGE.back;
     straights.push([bc - TERAI_BRIDGE.half - 30, bc + TERAI_BRIDGE.half + 30]);
@@ -654,6 +665,28 @@ function buildTrack(t) {
     minY = Math.min(minY, cyS[i]); maxY = Math.max(maxY, cyS[i]);
   }
   groundY = minY - (t.lake ? 0.6 : t.river ? 9 : 4);
+  // Mustang: the gravel bed of the Kali Gandaki, a few metres under the road, smoothed along the valley
+  muBed = null;
+  if (t.mustang) {
+    muBed = new Float32Array(N + 1);
+    const pre = new Float64Array(N + 2);
+    // the riverbed does not climb onto the Kagbeni terrace with the road
+    for (let i = 0; i <= N; i++) pre[i + 1] = pre[i] + cy[i] - kagRise(N, i);
+    for (let i = 0; i <= N; i++) {
+      const a = Math.max(0, i - 160), b = Math.min(N, i + 160);
+      muBed[i] = (pre[b + 1] - pre[a]) / (b - a + 1) - 4.5;
+    }
+    // beyond Kagbeni the river carries on north at its own level while the road climbs away
+    // and at the Jomsom bridge the river has cut deeper, so the girders clear the water
+    const ke = Math.floor(N * (MU_F.kag + 0.03)), bi = Math.floor(N * MU_F.bridge);
+    for (let i = 0; i <= N; i++) {
+      if (i > ke) muBed[i] = muBed[ke] - (i - ke) * 0.004;
+      const u = Math.max(0, 1 - Math.abs(i - bi) / 160);
+      muBed[i] -= 4.5 * u * u * (3 - 2 * u);
+      muBed[i] = Math.min(muBed[i], cy[i] - 3.2);
+      groundY = Math.min(groundY, muBed[i] - 1);
+    }
+  }
   // the valley floor stays under the bottom of the Kalanki cutting, or it covers the road there
   if (t.ring) for (let i = 0; i <= N; i++) groundY = Math.min(groundY, cy[i] - 1.5);
   // Phewa sits just below the Lakeside promenade: a few steps down to the boats
@@ -691,6 +724,7 @@ function buildTrack(t) {
   terai = t.terai ? placeTeraiLandmarks(segs, N, Math.floor(finishD / SEG), R) : null;
   pokhara = t.lake ? placePokharaLandmarks(segs, N, Math.floor(finishD / SEG), R) : null;
   ring = t.ring ? placeRingLandmarks(segs, N, Math.floor(finishD / SEG), R, trackPos) : null;
+  mu = t.mustang ? placeMustangLandmarks(segs, N, Math.floor(finishD / SEG), R) : null;
   // what a rider can hit off the road, per segment: buildings block their whole frontage
   for (const sg of segs) sg.hit = [];
   for (const sg of segs) for (const s of sg.sprites) {
@@ -752,16 +786,26 @@ function buildWorld(t) {
   const gtex = groundTexture(t.ground, t.grass);
   const gmat = lam('#ffffff', { map: gtex });
   stripPts = [];
+  // Mustang: the wide slopes turn from the road's own crosswise direction to the
+  // smoothed valley's as they reach out, so they never fold over on a bend
+  const vn = mu ? valleyNormals(N, cx, cz) : null;
   for (const side of [-1, 1]) {
     const river = t.river && side < 0, shore = t.lake && side < 0;
     const cols = shore ? [[RW, 0], [RW + 7, 0], [RW + 11, 'L']] : river ? [[RW, 0], [RW + 9, -5]] : t.ring ? [[RW, 0], [RW + 60, 0], [RW + 130, null]] : [[RW, 0], [RW + 26, 0], [RW + 90, null]];
-    const p = [], u = [], ix = [], K = cols.length;
+    const K = mu ? 5 : cols.length, p = [], u = [], ix = [];
     for (let i = 0; i <= N; i++) {
       const h = hd[i], c = Math.cos(h), s = Math.sin(h);
-      for (const [w0, dy] of cols) {
+      for (const [w0, dy] of mu ? mustangProfile(mu, i, side, 0, muBed[i] - cy[i]) : cols) {
         // the Ring Road: beside the cutting and the flyover the ground keeps to the street, outside the far carriageway
         const w = t.ring && side > 0 && w0 === RW && i < ring.divEnd && Math.abs(ringGrade[i]) > 0.02 ? IN1W : w0;
-        const x = cx[i] + c * w * side, z = cz[i] + s * w * side;
+        let x = cx[i] + c * w * side, z = cz[i] + s * w * side;
+        if (vn && w > RW + 8) {
+          const t = Math.min(1, (w - RW - 8) / 50);
+          let dx = c + (-vn.lx[i] - c) * t, dz = s + (-vn.lz[i] - s) * t;
+          const l = Math.hypot(dx, dz) || 1;
+          const w0 = RW + 8;
+          x = cx[i] + c * w0 * side + dx / l * (w - w0) * side; z = cz[i] + s * w0 * side + dz / l * (w - w0) * side;
+        }
         let gy = dy === null ? groundY : dy === 'L' ? lakeY - 1.2 : (t.ring ? cyS[i] : cy[i]) + dy;
         // under the bridge the banks fall to the river bed; the road edge drops only on the bridge itself
         if (dip && dip[i] > 0 && (w > RW || dip[i] >= 1)) gy = lerp(gy, riverBed, dip[i]);
@@ -844,6 +888,14 @@ function buildWorld(t) {
   world.add(floor);
   }
 
+  if (mu) {
+    const gravelTex = groundTexture('dirt', ['#acaba6', '#92918c']).clone(); gravelTex.needsUpdate = true; gravelTex.repeat.set(1, 1);
+    const dirtTex = groundTexture('dirt', ['#9c8a72', '#8a7a64']).clone(); dirtTex.needsUpdate = true; dirtTex.repeat.set(1, 1);
+    const kg = buildKaliGandaki(mu, { N, cx, cz, hd, cy, bed: muBed, lam, gravelTex, dirtTex, waterTex: waterTex(), ribbon, trackPos, SEG });
+    world.add(kg.g);
+    world.add(buildMustangWalls(mu, { N, cx, cz, cy, bed: muBed }));
+    riverFlow = kg.flow;
+  }
   if (ring) {
     const api = { trackPos, SEG, lam, canvasTex, N, groundUnder, groundY, waterY, waterTex, lite: isTouch, streetY: i => cyS[clamp(i, 0, N)] };
     world.add(buildRingStreet(ring, api));
@@ -864,6 +916,7 @@ function buildWorld(t) {
       if (t.terai && side < 0) continue;              // the Terai is flat; the Siwalik hills rise only on the right, well back
       if (t.lake && R() < 0.5) continue;              // the Pokhara valley floor is broad and flat; the terrain grid carries the ridges
       if (t.ring) continue;                           // Kathmandu: the valley floor is all city; the rim hills are part of the skyline
+      if (t.mustang) continue;                        // Mustang: the valley walls are their own terrain (buildMustangWalls)
       const rad = 60 + R() * 140, dist = RW + 110 + rad * 0.8 + R() * 200 + (t.terai ? 450 : t.lake ? 220 : 0);
       const h = hd[i], hx = cx[i] + Math.cos(h) * dist * side, hz = cz[i] + Math.sin(h) * dist * side;
       let ok = true;
@@ -979,7 +1032,7 @@ function buildScenery() {
   const col = c => new THREE.Color(c);
   const mats = new Map();
   const texMat = (key, mk) => { if (!mats.has(key)) mats.set(key, lam('#ffffff', { map: mk() })); return mats.get(key); };
-  const IA = (T.ilam || T.terai || T.lake || T.ring) && {
+  const IA = (T.ilam || T.terai || T.lake || T.ring || T.mustang) && {
     lam, groundY, riverBed, waterY, lakeY, terrainH, chunkOf: d => Math.floor(d / SEG / CHUNK), SEG, trackPos, rhinoMat: lam('#ffffff', { vertexColors: true }),
     b, M, G, col, tint, stone, texMat, textTex, canvasTex, groundUnder, MX, MZ, ROAD_W, surfaceAt, setChunk: c => { ci = c; },
     waterMat: new THREE.MeshPhongMaterial({ color: 0x9fc4b8, map: waterTex(), shininess: 90, specular: 0x88aabb }),
@@ -992,6 +1045,7 @@ function buildScenery() {
       trackPos(seg.i * SEG, s.off, P);
       P.y = sceneryBase(seg.i, s);
       const ry = -P.h, r = s.r === undefined ? 0.5 : s.r, sc = 0.8 + r * 0.6;
+      if (T.mustang && mustangPiece(s, seg.i * SEG, P, ry, IA)) continue;
       switch (s.type) {
         case 'tea':
           for (let k = -2; k <= 2; k++) b('tea', G.sph0, tint).add(M(P, ry, k * 1.7, 0.35, 0, 1.25, 1.1, 7.5), col(k % 2 ? '#2f7a30' : '#3c8c38'));
@@ -1110,6 +1164,8 @@ function buildScenery() {
   if (pokhara) { lakeLife = makeLakeLife(pokhara, IA, rng(T.seed + 7)); world.add(lakeLife.g); }
   ringLife = null;
   if (ring) { ringLife = makeRingLife(ring, IA); world.add(ringLife.g); }
+  muLife = null;
+  if (mu) { muLife = makeMustangLife(mu, IA); world.add(muLife.g); }
   if (IA && T.ilam) {
     hillPieces(ilamHills, IA, i => Math.floor(i / CHUNK));
     // keep the tea rows out from under buildings, trees and signs, and out of the bazaar
@@ -1152,7 +1208,15 @@ function buildSky(t) {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, fog: false });
   if (t.lake) mountains.add(makeAnnapurna(haze));
   if (t.ring) mountains.add(makeValleyRim(haze));
-  for (let i = 0; i < (t.ring ? 0 : t.lake ? 20 : 46); i++) {
+  if (t.mustang) {
+    mountains.add(makeMustangRange(haze, new THREE.Color(t.fog)));
+    // anchored at the middle of the route, not on the camera
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < cx.length; i++) { x0 = Math.min(x0, cx[i]); x1 = Math.max(x1, cx[i]); z0 = Math.min(z0, cz[i]); z1 = Math.max(z1, cz[i]); }
+    mountains.userData.anchor = { x: (x0 + x1) / 2, z: (z0 + z1) / 2 };
+  }
+  camera.far = t.mustang ? 11000 : 6000; camera.updateProjectionMatrix();
+  for (let i = 0; i < (t.ring || t.mustang ? 0 : t.lake ? 20 : 46); i++) {
     let a = (i / 46) * Math.PI * 2 + R() * 0.1, dist = 1900 + R() * 900;
     // Chitwan: flat plains to the left, the Mahabharat range far off to the right only
     if (t.terai) { a = -Math.PI * 0.42 + (i / 46) * Math.PI * 0.84 + R() * 0.05; dist += 900; }
@@ -1362,6 +1426,7 @@ let shake = 0, flash = 0, frame = 0, targetEnt = null, targetT = 0, lastBeep = 4
 const msgs = [];
 const player = {};
 let rivals = [], cars = [];
+const EMPTY_ROAD = /[?&]empty(&|=|$)/.test(location.search);
 const cop = { active: false };
 let actors = new THREE.Group();
 scene.add(actors);
@@ -1669,8 +1734,10 @@ function startRace(idx, room) {
     return makeCpu(r, idx, R, { d: startD + SEG * (2 + row * 3), x: i === 6 ? 0 : (i % 2 ? 0.42 : -0.42) });
   });
   Object.assign(cop, COP_LOOK, { fall: null, active: false, weapon: 'baton', maxhp: 80, hp: 80, down: 0, d: 0, x: 0, ang: 0, lean: 0, swing: 0 });
+  // ?empty in the address: an empty road for looking at the scenery, no traffic, rivals or police
+  if (EMPTY_ROAD && !room) { cars = []; rivals = []; }
   spawnActors();
-  copNext = T.copAfter;
+  copNext = EMPTY_ROAD && !room ? Infinity : T.copAfter;
   raceTime = 0; raceOver = false; raceBonus = 0; count = 3.6; lastBeep = 4; msgs.length = 0; targetEnt = null; camX = 0;
   if (room) { mp.active = true; mp.over = false; mp.myStatus = null; mp.sendT = 0; count = clamp((room.startAt - mp.net.serverNow()) / 1000, 0.5, 6); }
   state = 'countdown';
@@ -2457,7 +2524,9 @@ function sync3D(dt) {
     camera.position.copy(v); camera.lookAt(ref.localToWorld(new THREE.Vector3(0, c.ly || 0.9, 0)));
   }
   sky.position.copy(camera.position);
-  mountains.position.set(camera.position.x, groundY, camera.position.z);
+  const an = mountains.userData.anchor;
+  if (an) mountains.position.set(an.x, groundY, an.z);
+  else mountains.position.set(camera.position.x, groundY, camera.position.z);
   sun.position.set(_c.x - 40, _c.y + 80, _c.z + 30);
   sun.target.position.set(_c.x, _c.y, _c.z);
   const pc = Math.floor(p.d / SEG / CHUNK), ahead = Math.ceil(T.fogFar / (CHUNK * SEGM)) + 1;
@@ -2465,6 +2534,7 @@ function sync3D(dt) {
   if (water) { const k = T.lake ? 0.2 : 1; water.material.map.offset.y -= dt * 0.08 * k; water.material.map.offset.x += dt * 0.02 * k; }
   if (lakeLife) lakeLife.step(dt, camera.position);
   if (ringLife) ringLife.step(dt, camera.position);
+  if (muLife) muLife.step(dt);
 }
 
 // ---------- HUD ----------
@@ -3202,7 +3272,7 @@ requestAnimationFrame(loop);
 // Debug hook for automated checks.
 window.__ab = {
   get state() { return state; }, player, startRace, input, cop, save, mp,
-  get rivals() { return rivals; }, get cars() { return cars; }, get segs() { return segs; }, get world() { return world; }, THREE, trackPos, groundAt, sceneryBase, crash, runOver, get peds() { return peds; }, get rhinos() { return rhinos; }, get deer() { return deer; }, get terrainH() { return terrainH; }, get lakeLife() { return lakeLife; },
+  get rivals() { return rivals; }, get cars() { return cars; }, get segs() { return segs; }, get world() { return world; }, THREE, trackPos, groundAt, sceneryBase, crash, runOver, get peds() { return peds; }, get rhinos() { return rhinos; }, get deer() { return deer; }, get terrainH() { return terrainH; }, get lakeLife() { return lakeLife; }, get mu() { return mu; },
   get camera() { return camera; }, get ring() { return ring; },
   step(n) { for (let i = 0; i < n; i++) update(STEP); render(STEP); },
   tick(n) { for (let i = 0; i < n; i++) update(STEP); },
