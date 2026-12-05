@@ -3001,8 +3001,14 @@ document.getElementById('upgradeBtn').addEventListener('click', () => {
   save.cash -= next.cost; save.bike++; persist();
   garageTier = save.bike;
   refreshGarage();
-  ensureBike(tierKind(save.bike)).then(refreshPlayerBike);
+  ensureBike(tierKind(save.bike)).then(refreshPlayerBike).then(preloadNextBike);
 });
+// The big bikes (Tourer, Star, Supersport) are separate 3.6 MB models. Fetch
+// the next one to buy in the background, so a purchase shows the new bike at
+// once instead of the Sport 600 standing in while it downloads (slow on phones).
+function preloadNextBike() {
+  if (save.bike + 1 < BIKES.length && modelsReady()) ensureBike(tierKind(save.bike + 1));
+}
 document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => { Snd.init(); showScreen(b.dataset.go); }));
 document.getElementById('soundBtn').addEventListener('click', () => { save.sound = !save.sound; persist(); refreshMenu(); Snd.init(); });
 function togglePause() {
@@ -3364,7 +3370,7 @@ requestAnimationFrame(loop);
       if (state === 'attract') spawnActors();
       if (document.getElementById('garage').classList.contains('on')) refreshGarage();
       // then the player's own bike, if it is one of the big ones
-      if (bikes.status === 'fulfilled') ensureBike(tierKind(save.bike)).then(refreshPlayerBike);
+      if (bikes.status === 'fulfilled') ensureBike(tierKind(save.bike)).then(refreshPlayerBike).then(preloadNextBike);
     })
     .catch(err => console.warn('Bike models failed to load, using built-in bikes.', err))
     .finally(() => { raceBtn.disabled = false; raceBtn.textContent = 'Race'; });
