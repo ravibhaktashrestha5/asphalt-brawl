@@ -31,6 +31,21 @@ const ROOF = ['#8e959b', '#a3442e', '#2f6e5c', '#3d5f8e', '#9a9fa3', '#7c2f25'];
 const STAY = ['#f2d6a2', '#cfe3c6', '#f0c9c0', '#d6e2ef', '#f4ead2'];
 const TARP = ['#c0392b', '#2a6fd6', '#e67e22', '#27ae60', '#8e44ad', '#d6262b'];
 
+// Where the Kanyam viewpoint goes: the flattest stretch of road near a fifth of the way along.
+export function ilamKanyamAt(segs, N) {
+  const c = Math.floor(N * 0.2), h = 12;
+  let best = c, bd = Infinity;
+  for (let i = c - 220; i <= c + 220; i += 2) {
+    if (i - h < 30 || i + h >= N - 1) continue;
+    const dy = Math.abs(segs[i + h].y1 - segs[i - h].y1) + Math.abs(i - c) * 0.02;
+    if (dy < bd) { bd = dy; best = i; }
+  }
+  return best;
+}
+// The road runs at the viewpoint and bends hard left in front of it, so the
+// KANYAM letters face the rider coming up: [first, last, curve at the middle].
+export function ilamCurves(k) { return [[k - 150, k - 56, 0], [k - 55, k + 5, -4.5]]; }
+
 // Lay out the landmarks along the Kanyam road. Clears whatever the random
 // pass put in their way and returns the stretch that is Ilam Bazaar.
 export function placeIlamLandmarks(segs, N, finishI, R) {
@@ -51,7 +66,7 @@ export function placeIlamLandmarks(segs, N, finishI, R) {
     return best;
   };
   // Kanyam viewpoint: the gold KANYAM letters on a railed deck, tea stalls across the road
-  const k = at(0.2, 12);
+  const k = segs.kanyamI ?? at(0.2, 12);
   clear(k - 24, k + 18, 0);
   segs[k].sprites.push({ type: 'kanyam', off: 3.0, r: R() });
   segs[k].sprites.push({ type: 'stalls', off: -2.3, r: R() });

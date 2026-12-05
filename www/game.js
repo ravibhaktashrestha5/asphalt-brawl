@@ -2,13 +2,14 @@
 // Real 3D (Three.js) with procedurally generated textures. All art is made in code.
 import * as THREE from './vendor/three.module.min.js';
 import { loadModels, modelsReady, makeBikeGLB, poseArms, poseHead, poseFallen, attachRider, makePedestrian, ensureBike, tierKind, bikeLoaded } from './riders.js';
-import { Net, defaultServer, serverUrl, findLanServer, isNative } from './net.js';
+import { Net, defaultServer, serverUrl, scanLanGames, isNative } from './net.js';
+import { createPhoneHost, roomHostPlugin } from './hostroom.js';
 import { setPlateZone } from './plates.js';
 import { RHINO_GEOS, DEER_GEOS } from './rhino.js';
 import { POKHARA_SPR, POKHARA_BOARDS, POKHARA_GEO, makeAnnapurna, placePokharaLandmarks, pokharaPiece, makeLakeLife } from './pokhara.js';
 import { RING_SPR, RING_HIT, RING_BOARDS, RING_GEOM, ringStraights, ringCurves, ringSlopes, ringGrades, placeRingLandmarks, ringSigns, buildRingStreet, buildRingGrade, buildRingRivers, buildRingCity, makeRingLife, makeValleyRim, ringPiece } from './ringroad.js';
 import { TERAI_SPR, TERAI_BRIDGE, placeTeraiLandmarks, teraiPiece, makeRhinos, stepRhino, makeDeer, stepDeer } from './terai.js';
-import { ILAM_GEO, ILAM_FOOT, ILAM_SPR, placeIlamLandmarks, teaHedges, teaRowsDraw, teaBushDraw, ilamPiece, hillPieces } from './ilam.js';
+import { ILAM_GEO, ILAM_FOOT, ILAM_SPR, placeIlamLandmarks, ilamKanyamAt, ilamCurves, teaHedges, teaRowsDraw, teaBushDraw, ilamPiece, hillPieces } from './ilam.js';
 import { loadVehicles, vehiclesReady, makeVehicleGLB, pickModel } from './vehicles.js';
 
 // ---------- logic constants (game units) ----------
@@ -614,6 +615,11 @@ function buildTrack(t) {
     for (const [a, b, c] of ringCurves(N)) for (let i = a; i <= b; i++) segs[i].curve = c * Math.sin(Math.PI * (i - a + 0.5) / (b - a + 1));
     const sl = ringSlopes(N);
     for (let i = 0; i < N; i++) { segs[i].y1 += sl[i] / MY; segs[i].y2 += sl[i + 1] / MY; }
+  }
+  // Ilam: the bend in front of the Kanyam viewpoint
+  if (t.ilam) {
+    segs.kanyamI = ilamKanyamAt(segs, N);
+    for (const [a, b, c] of ilamCurves(segs.kanyamI)) for (let i = a; i <= b; i++) segs[i].curve = c * Math.sin(Math.PI * (i - a + 0.5) / (b - a + 1));
   }
   // the Narayani bridge, and the Ring Road's bridges and airport fence, run dead
   // straight and evenly graded, with a run-up at each end
@@ -1359,7 +1365,7 @@ let rivals = [], cars = [];
 const cop = { active: false };
 let actors = new THREE.Group();
 scene.add(actors);
-const mp = { active: false, net: new Net(), room: null, players: [], look: null, slot: 0, sendT: 0, url: '', myStatus: null };
+const mp = { active: false, net: new Net(), room: null, players: [], look: null, slot: 0, sendT: 0, url: '', myStatus: null, host: null, hostIps: [], games: [] };
 function msg(text) { msgs.push({ text, t: 2.2 }); if (msgs.length > 3) msgs.shift(); }
 
 function resetPlayer() {
@@ -1550,6 +1556,11 @@ function cutCamera() {
     trackPos(p.d + SEG * 4, p.x, _b);
     camera.position.set(_a.x + Math.sin(a) * r, _a.y + 1.6, _a.z - Math.cos(a) * r);
     camera.lookAt(_a.x, _a.y + 1.0, _a.z);
+  } else if (kind === 'second') {
+    trackPos(p.d, p.x, _a);
+    const k = Math.min(1, t / 3.6), a = -_a.h + Math.PI - 0.95 + k * 0.5, r = 4.3 - k * 1.0;
+    camera.position.set(_a.x + Math.sin(a) * r, _a.y + 1.0 + k * 0.5, _a.z + Math.cos(a) * r);
+    camera.lookAt(_a.x, _a.y + 1.3, _a.z);
   } else if (kind === 'close' || kind === 'lose') {
     // in front of the rider, a little to the side, easing in towards the helmet;
     // lower and closer when they are fed up
@@ -1990,7 +2001,9 @@ function updateCop(dt) {
 // A few seconds of drama before the results: the police make you stand with
 // your hands up while the camera circles, or the camera rises over your body.
 const cut = { kind: null, t: 0, place: 0 };
-const CUT_LEN = { busted: 3.8, wasted: 3.6, win: 4.4, close: 3.8, lose: 4.4 };
+const CUT_LEN = { busted: 3.8, wasted: 3.6, win: 4.4, second: 4.2, close: 3.8, lose: 4.4 };
+const smoke = [];   // tyre smoke from the second-place skid
+const sparkle = [];   // silver flakes for second place
 const confetti = [];
 const steam = [];   // angry puffs over the head of a rider who finished well back
 function startCut(kind) {
@@ -2005,6 +2018,12 @@ function startCut(kind) {
     confetti.length = 0;
     const cols = ['#ffc83d', '#ff6a1a', '#55d17a', '#3b82ff', '#ff3b8a', '#f6efe6'];
     for (let i = 0; i < 160; i++) confetti.push({ x: Math.random(), y: -Math.random() * 0.6, vx: (Math.random() - 0.5) * 0.15, vy: 0.18 + Math.random() * 0.25, r: Math.random() * 6, vr: (Math.random() - 0.5) * 8, c: cols[i % cols.length], w: 6 + Math.random() * 6 });
+  } else if (kind === 'second') {
+    // the skid, then a near-miss tag that climbs and falls just short
+    Snd.noise(0.9, 0.32, 650);
+    [784, 880, 831].forEach((f, i) => setTimeout(() => Snd.tone(f, i === 2 ? 0.5 : 0.16, 0.11, 'square'), 900 + i * 150));
+    smoke.length = 0; sparkle.length = 0;
+    for (let i = 0; i < 46; i++) sparkle.push({ x: Math.random(), y: -Math.random() * 0.8 - 0.1, vy: 0.08 + Math.random() * 0.1, ph: Math.random() * 6, s: 3 + Math.random() * 4 });
   } else if (kind === 'close') {
     // a short, upbeat two-note tag: good ride, not quite
     [659, 784].forEach((f, i) => setTimeout(() => Snd.tone(f, 0.22, 0.1, 'square'), i * 170));
@@ -2017,7 +2036,14 @@ function startCut(kind) {
 function updateCut(dt) {
   cut.t += dt;
   const p = player;
-  p.speed = Math.max(0, p.speed - BASE_MAX * ({ win: 0.35, close: 0.7, lose: 1.0 }[cut.kind] || 2) * dt);
+  p.speed = Math.max(0, p.speed - BASE_MAX * ({ win: 0.35, second: 1.4, close: 0.7, lose: 1.0 }[cut.kind] || 2) * dt);
+  if (cut.kind === 'second') {
+    // smoke off the back tyre while it slides, then the silver flakes drifting down
+    if (cut.t < 1.1 && Math.random() < dt * 30) smoke.push({ t: 0, dx: (Math.random() - 0.5) * 0.6, s: 0.7 + Math.random() * 0.6 });
+    for (const q of smoke) q.t += dt;
+    while (smoke.length && smoke[0].t > 1.4) smoke.shift();
+    for (const c of sparkle) { c.y += c.vy * dt; c.ph += dt * 5; }
+  }
   if (cut.kind === 'lose') {
     // steam puffs rise from the helmet once the rider has stopped to sulk
     if (cut.t > 0.9 && cut.t < 3.9 && Math.random() < dt * 9) steam.push({ t: 0, side: Math.random() < 0.5 ? -1 : 1, dx: Math.random() * 0.6 + 0.2, s: 0.6 + Math.random() * 0.6 });
@@ -2044,13 +2070,32 @@ function updateCut(dt) {
   }
 }
 // The rider's actions after finishing out of first place.
-// close (2nd, 3rd): a couple of nods and a wave to the crowd.
+// second: a skid stop, a fist shaken at the winner, then a facepalm.
+// close (3rd): a couple of nods and a wave to the crowd.
 // lose (4th and back): head drops, three fists on the tank, then a slow head shake.
 const _to = new THREE.Vector3(), _up = new THREE.Vector3(0.3, 1, 0.2);
 let thumps = 0;
 function finishActions(u) {
   const t = cut.t;
   u.headPosed = true;
+  if (cut.kind === 'second') {
+    const fz = Math.sign(u.fit.grip.z) || 1;
+    if (t < 0.9) { poseArms(u, 0, 0); poseHead(u, 0.05, 0); return; }        // both hands on the bars through the skid
+    if (t < 2.6) {
+      // a fist shaken up the road at the rider who beat you
+      const k = clamp((t - 0.9) / 0.3, 0, 1) * (1 - clamp((t - 2.35) / 0.25, 0, 1));
+      _to.set(0.32, 1.5 + Math.sin(t * 16) * 0.07, fz * (0.62 + Math.sin(t * 16) * 0.05));
+      poseArms(u, 1, k, _to, _up);
+      poseHead(u, -0.05, 0);
+      return;
+    }
+    // then the glove to the visor and a slow shake of the head
+    const k = clamp((t - 2.6) / 0.35, 0, 1) * (1 - clamp((t - 3.9) / 0.3, 0, 1));
+    _to.set(0.1, 1.5, fz * 0.26);
+    poseArms(u, 1, k, _to, _up);
+    poseHead(u, 0.32 * k, Math.sin((t - 2.6) * 7) * 0.45 * k);
+    return;
+  }
   if (cut.kind === 'close') {
     const wave = clamp((t - 0.5) / 0.4, 0, 1) * (1 - clamp((t - 3.2) / 0.4, 0, 1));
     _to.set(0.5 + Math.sin(t * 11) * 0.16, 1.42, 0.12);   // hand up beside the helmet, waving
@@ -2074,6 +2119,22 @@ function finishActions(u) {
     poseArms(u, 0, 0);
     const shakeK = clamp((t - 2.7) / 0.3, 0, 1) * (1 - clamp((t - 4.0) / 0.4, 0, 1));
     poseHead(u, t < 2.7 ? droop : 0.55, Math.sin((t - 2.7) * 9) * 0.7 * shakeK);
+  }
+}
+// Tyre smoke behind the sliding bike, drawn on the HUD at the back wheel's screen position.
+function drawSmoke(k2) {
+  if (!smoke.length || !player.mesh) return;
+  trackPos(player.d, player.x, _a);
+  _hp.set(player.mesh.position.x - Math.sin(_a.h) * 0.8, player.mesh.position.y + 0.25, player.mesh.position.z + Math.cos(_a.h) * 0.8);
+  _hp.project(camera);
+  if (_hp.z > 1) return;
+  const x = (_hp.x * 0.5 + 0.5) * W, y = (-_hp.y * 0.5 + 0.5) * H;
+  hctx.fillStyle = '#e9e7e3';
+  for (const q of smoke) {
+    // thin wisps rolling out to the side of the bike, so the rider stays in view
+    const f = q.t / 1.4, r = (6 + 22 * f) * q.s * k2;
+    hctx.globalAlpha = 0.45 * (1 - f);
+    hctx.beginPath(); hctx.arc(x + (90 + q.dx * 80) * f * k2, y + 6 * k2 - 18 * f * k2, r, 0, Math.PI * 2); hctx.fill();
   }
 }
 // Angry steam over the helmet, drawn on the HUD at the head's screen position.
@@ -2148,7 +2209,7 @@ function update(dt) {
     const place = standings().findIndex(r => r.me) + 1;
     cut.place = place;
     if (mp.active) endRace('finished');
-    else startCut(place === 1 ? 'win' : place <= 3 ? 'close' : 'lose');   // 2nd/3rd: a nod and a wave; further back: frustration
+    else startCut(place === 1 ? 'win' : place === 2 ? 'second' : place <= 3 ? 'close' : 'lose');   // 2nd: a skid and a shaken fist; 3rd: a nod and a wave; further back: frustration
   }
 }
 
@@ -2301,6 +2362,10 @@ function poseBike(e, isPlayer, dt = STEP) {
     const w = 0.42 * Math.min(1, cut.t / 0.7) * (1 - Math.max(0, cut.t - 3.4));
     u.lean.rotation.set(w, 0, 0); u.lean.position.set(0, 0.55 * Math.sin(w), 0.55 * (1 - Math.cos(w)));
   }
+  else if (isPlayer && cut.kind === 'second') {
+    const k = clamp(cut.t / 0.9, 0, 1), e = k * k * (3 - 2 * k);
+    u.lean.rotation.set(0, 0.62 * e, -0.16 * Math.sin(Math.PI * k) - 0.07 * e); u.lean.position.set(0, 0, 0);
+  }
   else if (isPlayer && (cut.kind === 'close' || cut.kind === 'lose')) {
     // rolled to a stop with a foot down: the bike rests a little to the left
     const k = clamp((cut.t - 0.4) / 0.6, 0, 1);
@@ -2313,9 +2378,9 @@ function poseBike(e, isPlayer, dt = STEP) {
     const swinging = !down && e.swing > 0;
     const k = swinging ? Math.sin(clamp(1 - e.swing / 0.36, 0, 1) * Math.PI) : 0;
     if (isPlayer && cut.kind === 'win') poseArms(u, 1, Math.min(1, cut.t / 0.5));   // fist in the air
-    else if (isPlayer && (cut.kind === 'close' || cut.kind === 'lose')) finishActions(u);
+    else if (isPlayer && (cut.kind === 'second' || cut.kind === 'close' || cut.kind === 'lose')) finishActions(u);
     else poseArms(u, swinging ? e.side : 0, k);
-    if (u.headPosed && !(isPlayer && (cut.kind === 'close' || cut.kind === 'lose'))) { poseHead(u, 0, 0); u.headPosed = false; }
+    if (u.headPosed && !(isPlayer && (cut.kind === 'second' || cut.kind === 'close' || cut.kind === 'lose'))) { poseHead(u, 0, 0); u.headPosed = false; }
     const w = e.weapon || 'fists';
     for (const kind in u.weapons) for (const sd of ['L', 'R']) u.weapons[kind][sd].visible = swinging && k > 0.05 && kind === w && (sd === 'L' ? -1 : 1) === e.side;
     if (u.tail) u.tail.emissive.set(isPlayer && input.brake ? '#ff2010' : '#3a0000');
@@ -2538,6 +2603,24 @@ function drawHUD() {
       hctx.globalAlpha = a;
       txt('YOU WIN!', W / 2, H * 0.26, 100 * k2, '#ffc83d', 'center');
       txt(T.name.toUpperCase(), W / 2, H * 0.26 + 70 * k2, 26 * k2, '#f6efe6', 'center');
+    } else if (cut.kind === 'second') {
+      drawSmoke(k2);
+      hctx.globalAlpha = 1;
+      for (const c of sparkle) {
+        if (c.y < -0.05 || c.y > 1.05) continue;
+        const tw = 0.5 + 0.5 * Math.sin(c.ph), r = c.s * k2 * (0.6 + 0.6 * tw);
+        hctx.fillStyle = tw > 0.7 ? '#ffffff' : '#c9ced6';
+        hctx.beginPath();
+        hctx.moveTo(c.x * W, c.y * H - r * 1.6); hctx.lineTo(c.x * W + r * 0.45, c.y * H); hctx.lineTo(c.x * W, c.y * H + r * 1.6); hctx.lineTo(c.x * W - r * 0.45, c.y * H);
+        hctx.fill();
+      }
+      const pop = 1 + 0.25 * Math.max(0, 1 - Math.abs(cut.t - 1.0) / 0.25);   // the number lands with a bump as the skid ends
+      hctx.globalAlpha = clamp((cut.t - 0.75) / 0.3, 0, 1);
+      const fs = 104 * k2 * pop, y0 = H * 0.24, sh = ((cut.t - 1.2) / 1.1) % 1.6;
+      const gr = hctx.createLinearGradient(W / 2 - fs * 1.2, 0, W / 2 + fs * 1.2, 0);
+      gr.addColorStop(0, '#9aa3ad'); gr.addColorStop(clamp(sh - 0.12, 0, 1), '#c9ced6'); gr.addColorStop(clamp(sh, 0, 1), '#ffffff'); gr.addColorStop(clamp(sh + 0.12, 0, 1), '#c9ced6'); gr.addColorStop(1, '#8c949e');
+      txt('2ND', W / 2, y0, fs, gr, 'center');
+      txt('SO CLOSE!', W / 2, y0 + 68 * k2, 30 * k2, '#ffc83d', 'center');
     } else if (cut.kind === 'close') {
       txt(ordinal(cut.place).toUpperCase(), W / 2, H * 0.24, 92 * k2, '#f6efe6', 'center');
       txt(cut.place === 2 ? 'SO CLOSE!' : 'NOT BAD!', W / 2, H * 0.24 + 64 * k2, 28 * k2, '#ffc83d', 'center');
@@ -2573,7 +2656,7 @@ function showScreen(id) {
   if (id === 'menu') refreshMenu();
   if (id === 'tracks') refreshTracks();
   if (id === 'garage') { garageTier = save.bike; refreshGarage(); }
-  if (id === 'mp') { mpRender(); mpFindServer(); }
+  if (id === 'mp') { mpRender(); mpScan(); }
 }
 function refreshMenu() {
   document.querySelectorAll('[data-cash]').forEach(e => { e.textContent = money(save.cash); });
@@ -2763,6 +2846,7 @@ document.getElementById('upgradeBtn').addEventListener('click', () => {
 document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => { Snd.init(); showScreen(b.dataset.go); }));
 document.getElementById('soundBtn').addEventListener('click', () => { save.sound = !save.sound; persist(); refreshMenu(); Snd.init(); });
 function togglePause() {
+  document.getElementById('restartBtn').hidden = mp.active;   // a room race goes on for everyone else
   if (mp.active && (state === 'race' || state === 'countdown')) {
     showScreen(document.getElementById('pause').classList.contains('on') ? null : 'pause');
     return;
@@ -2772,6 +2856,12 @@ function togglePause() {
 }
 pauseBtn.addEventListener('click', togglePause);
 document.getElementById('resumeBtn').addEventListener('click', togglePause);
+// start the same road again from the grid
+document.getElementById('restartBtn').addEventListener('click', () => {
+  if (mp.active) return;
+  showScreen(null);
+  startRace(trackIdx);
+});
 document.getElementById('quitBtn').addEventListener('click', () => {
   if (mp.active) { mpLeave(); startAttract(); showScreen('mp'); return; }
   startAttract(); showScreen('menu');
@@ -2818,6 +2908,8 @@ mp.net.on('lobby', m => {
   mp.room = m; mp.players = m.players;
   const me = m.players.find(p => p.id === mp.net.id);
   if (me) { mp.slot = me.slot; mp.look = MP_LOOKS[me.slot % MP_LOOKS.length]; }
+  // hosting on this phone: tell phones searching the network about the room
+  if (mp.host && m.host === mp.net.id) mp.host.announce(m.code, me ? me.name : '', m.players.length);
   if ($('mp').classList.contains('on')) mpRender();
 });
 mp.net.on('error', m => mpStatus(m.msg));
@@ -2948,28 +3040,67 @@ function mpRender() {
   $('mpStart').hidden = !host;
   $('mpStart').disabled = room.state !== 'lobby';
   if (!host) mpStatus(room.state === 'racing' ? 'A race is on. You will join the next one.' : 'Waiting for the host to start the race...');
-  else mpStatus(room.players.length < 2 ? 'Start now to race CPU riders, or wait for friends to join.' : '');
+  else if (mp.host && room.players.length < 2) {
+    const ip = mp.hostIps[0];
+    mpStatus('Friends on this Wi-Fi or your hotspot: open Multiplayer and tap your game in Games nearby.' + (ip ? ' If it does not show, they type code ' + room.code + ' with server ' + ip + '.' : '') + ' Or start now with CPU riders.');
+  } else mpStatus(room.players.length < 2 ? 'Start now to race CPU riders, or wait for friends to join.' : '');
 }
-// The app looks for a room server on the Wi-Fi each time Multiplayer opens,
-// so nobody has to type its address. A typed address still works.
+// Games nearby: each time Multiplayer opens, the app listens for games on the
+// Wi-Fi or hotspot (phones hosting a room, and room servers on computers), so
+// nobody has to type an address. A typed address still works.
 let mpSearching = null;
-function mpFindServer() {
-  if (!isNative() || mp.net.open || mpSearching) return mpSearching;
-  mpStatus('Looking for a game server on this Wi-Fi...');
-  mpSearching = findLanServer(3000).then(found => {
+function mpScan() {
+  if (!isNative() || mp.net.open || mp.host) return Promise.resolve(mp.games);
+  if (mpSearching) return mpSearching;
+  mpRenderGames(true);
+  mpSearching = scanLanGames(2500).then(games => {
     mpSearching = null;
-    if (found) { $('mpServer').value = found; mpStatus('Found a game server on this Wi-Fi.'); }
-    else mpStatus($('mpServer').value.trim() ? '' : 'No game server found on this Wi-Fi. Start it on a computer (see How to play), or type its address.');
-    return found;
+    mp.games = games;
+    mpRenderGames(false);
+    return games;
   });
   return mpSearching;
 }
+function mpRenderGames(searching) {
+  const ul = $('mpGames');
+  ul.innerHTML = '';
+  $('mpScan').disabled = searching;
+  if (!mp.games.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = searching ? 'Looking for games on this Wi-Fi or hotspot...' : 'No games found. Host one on this phone, or ask a friend to host and tap Search again.';
+    ul.appendChild(li);
+    return;
+  }
+  for (const g of mp.games) {
+    const li = document.createElement('li'), b = document.createElement('button'), label = document.createElement('span'), info = document.createElement('small');
+    if (g.code) {
+      label.textContent = (g.name ? g.name + "'s game" : 'Game') + ' - ' + g.code;
+      info.textContent = g.players ? g.players + (g.players === 1 ? ' rider' : ' riders') + ' - Join' : 'Join';
+      b.addEventListener('click', () => { $('mpServer').value = g.address; $('mpCode').value = g.code; mpJoinCode(g.code); });
+    } else {
+      label.textContent = 'Room server' + (g.name ? ' on ' + g.name : '');
+      info.textContent = g.address;
+      b.addEventListener('click', () => {
+        $('mpServer').value = g.address; $('mpAdv').open = true;
+        mpStatus("Server picked. Create a room on it, or type a friend's code and tap Join with code.");
+      });
+    }
+    b.append(label, info); li.appendChild(b); ul.appendChild(li);
+  }
+}
 async function mpConnectAnd(fn) {
   if (mpSearching) await mpSearching;
-  else if (!$('mpServer').value.trim()) await mpFindServer();
+  else if (!$('mpServer').value.trim() && isNative()) await mpScan();
+  // one game nearby and no address typed: use it
+  if (!$('mpServer').value.trim() && mp.games.length === 1) $('mpServer').value = mp.games[0].address;
   const typed = $('mpServer').value.trim(), url = serverUrl(typed);
   const name = $('mpName').value.trim() || 'Rider';
-  if (!/^wss?:\/\/\S+$/.test(url)) { mpStatus('Enter the server address, for example 192.168.1.5 on the same Wi-Fi.'); return; }
+  if (!/^wss?:\/\/\S+$/.test(url)) {
+    mpStatus(isNative() ? 'No game found. Tap Host a game on this phone, or type an address under Room server on a computer.' : 'Enter the server address under Room server on a computer, for example 192.168.1.5 on the same Wi-Fi.');
+    if (!isNative()) $('mpAdv').open = true;
+    return;
+  }
   if (url.startsWith('ws://') && location.protocol === 'https:' && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
     mpStatus('This web page cannot reach a Wi-Fi server. Use the Android app, or a wss:// address.'); return;
   }
@@ -2983,16 +3114,58 @@ async function mpConnectAnd(fn) {
 function mpLeave() {
   mp.net.send({ t: 'leave' });
   mp.net.close();
+  mpStopHost();
   mp.room = null; mp.active = false; mp.look = null;
   mpRender(); mpStatus('');
 }
 $('mpServer').value = defaultServer();
 try { $('mpName').value = localStorage.getItem('asphalt-brawl-name') || ''; } catch (e) { /* ignore */ }
 $('mpCreate').addEventListener('click', () => mpConnectAnd(name => mp.net.send({ t: 'create', name })));
+// Host on this phone: the app runs the room itself, so friends on the same
+// Wi-Fi or on this phone's hotspot can join without a computer.
+function mpStopHost() {
+  if (!mp.host) return;
+  const h = mp.host;
+  mp.host = null; mp.hostIps = [];
+  h.stop();
+}
+async function mpHostHere() {
+  const plugin = roomHostPlugin();
+  if (!plugin) { mpStatus('Hosting a game needs the Android app.'); return; }
+  const name = $('mpName').value.trim() || 'Rider';
+  try { localStorage.setItem('asphalt-brawl-name', name); } catch (e) { /* ignore */ }
+  mpStatus('Starting a game on this phone...');
+  try {
+    if (!mp.host) {
+      const h = createPhoneHost(plugin);
+      const info = await h.start();
+      mp.host = h; mp.hostIps = (info && info.ips) || [];
+    }
+    await mp.net.connect(mp.host); mp.url = 'phone';
+    mp.net.send({ t: 'create', name });
+  } catch (e) {
+    mpStopHost();
+    mpStatus('Could not host on this phone: ' + ((e && e.message) || e));
+  }
+}
+function mpJoinCode(code) {
+  // a game heard nearby with this code: join it there
+  const g = mp.games.find(x => x.code === code);
+  if (g) $('mpServer').value = g.address;
+  mpConnectAnd(name => mp.net.send({ t: 'join', code, name }));
+}
+$('mpHostRow').hidden = !roomHostPlugin();
+$('mpNearby').hidden = !isNative();
+if (!isNative()) {
+  $('mpIntro').textContent = "Race and fight up to 7 friends. In the Android app one phone hosts a game for everyone on its Wi-Fi or hotspot. In the browser, use a room server: create a room and share its code, or join a friend's room.";
+  $('mpAdv').open = true;
+}
+$('mpHost').addEventListener('click', mpHostHere);
+$('mpScan').addEventListener('click', () => { mp.games = []; mpScan(); });
 $('mpJoin').addEventListener('click', () => {
   const code = $('mpCode').value.trim().toUpperCase();
   if (!/^[A-Z]{4}$/.test(code)) { mpStatus('Enter the 4-letter room code.'); return; }
-  mpConnectAnd(name => mp.net.send({ t: 'join', code, name }));
+  mpJoinCode(code);
 });
 $('mpTrack').addEventListener('change', e => mp.net.send({ t: 'track', idx: Number(e.target.value) }));
 $('mpStart').addEventListener('click', () => mp.net.send({ t: 'start', bots: $('mpBots').checked }));

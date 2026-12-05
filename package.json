@@ -2,8 +2,10 @@
   "name": "asphalt-brawl",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "Motorbike combat racing across Nepal. Web and Android (Capacitor).",
   "scripts": {
+    "test": "node --test tests/",
     "dev": "node tools/dev-server.mjs",
     "vendor": "node -e \"const f=require('fs');f.mkdirSync('www/vendor/jsm/loaders',{recursive:true});f.mkdirSync('www/vendor/jsm/utils',{recursive:true});f.copyFileSync('node_modules/three/build/three.module.min.js','www/vendor/three.module.min.js');for(const x of ['loaders/GLTFLoader.js','utils/BufferGeometryUtils.js','utils/SkeletonUtils.js'])f.copyFileSync('node_modules/three/examples/jsm/'+x,'www/vendor/jsm/'+x)\"",
     "android:sync": "npm run vendor && npx cap sync android",

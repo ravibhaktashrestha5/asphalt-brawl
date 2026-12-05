@@ -102,6 +102,15 @@
   #mpPlayers li { display:flex; align-items:center; gap:10px; padding:8px 12px; border-radius:10px; background:#241d18; }
   #mpPlayers i { width:14px; height:14px; border-radius:50%; flex:none; }
   #mpStatus { min-height:1.4em; color:var(--accent2); }
+  .mphead { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:16px 0 0; }
+  .mphead h3 { margin:0; font-size:16px; }
+  .mphead button { min-height:40px; padding:6px 14px; font-size:14px; }
+  #mpGames { list-style:none; padding:0; margin:8px 0 0; display:grid; gap:6px; }
+  #mpGames button { width:100%; display:flex; align-items:center; justify-content:space-between; gap:10px; text-align:left; background:#241d18; border:2px solid #3a2f27; }
+  #mpGames button small { color:var(--mute); font-weight:600; }
+  #mpGames .empty { color:var(--mute); font-size:14px; padding:6px 2px; }
+  #mpAdv { margin-top:14px; color:var(--mute); font-size:14px; }
+  #mpAdv summary { cursor:pointer; padding:10px 0; }
   .check { display:flex; align-items:center; gap:10px; margin:12px 0 0; min-height:44px; color:var(--mute); font-size:15px; }
   .check input { width:22px; height:22px; min-height:0; accent-color:var(--accent); }
   .roomcode { font-size:34px; letter-spacing:8px; font-weight:900; color:var(--accent2); }
@@ -132,14 +141,22 @@
   <div class="panel">
     <h2>Multiplayer</h2>
     <div id="mpConnect">
-      <p>Race and fight up to 7 friends. Create a room and share its code, or join a friend's room. On the same Wi-Fi, type the address the room server shows when it starts.</p>
+      <p id="mpIntro">Race and fight up to 7 friends on the same Wi-Fi or a phone's hotspot. One phone hosts a game; the others tap it in Games nearby.</p>
       <label class="field">Your name <input id="mpName" maxlength="16" autocomplete="nickname" placeholder="Rider"></label>
-      <label class="field">Server <input id="mpServer" inputmode="url" autocomplete="off" spellcheck="false" placeholder="192.168.1.5 or wss://..."></label>
-      <div class="row"><button class="primary" id="mpCreate">Create room</button></div>
+      <div class="row" id="mpHostRow" hidden><button class="primary" id="mpHost">Host a game on this phone</button></div>
+      <div id="mpNearby" hidden>
+        <div class="mphead"><h3>Games nearby</h3><button id="mpScan">Search again</button></div>
+        <ul id="mpGames" aria-label="Games on this Wi-Fi" aria-live="polite"></ul>
+      </div>
       <div class="join">
         <input id="mpCode" maxlength="4" autocomplete="off" spellcheck="false" placeholder="CODE" aria-label="Room code">
-        <button id="mpJoin">Join room</button>
+        <button id="mpJoin">Join with code</button>
       </div>
+      <details id="mpAdv">
+        <summary>Room server on a computer</summary>
+        <label class="field">Server address <input id="mpServer" inputmode="url" autocomplete="off" spellcheck="false" placeholder="192.168.1.5 or wss://..."></label>
+        <div class="row"><button id="mpCreate">Create room on server</button></div>
+      </details>
     </div>
     <div id="mpLobby" hidden>
       <p>Room code</p>
@@ -195,7 +212,7 @@
 <section id="pause" class="screen" aria-label="Paused">
   <div class="panel">
     <h2>Paused</h2>
-    <div class="row"><button class="primary" id="resumeBtn">Resume</button><button id="quitBtn">Quit race</button></div>
+    <div class="row"><button class="primary" id="resumeBtn">Resume</button><button id="restartBtn">Restart</button><button id="quitBtn">Quit race</button></div>
   </div>
 </section>
 
@@ -218,7 +235,7 @@
 <button id="pauseBtn" aria-label="Pause">II</button>
 
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
-<script type="module" src="game.js?v=49"></script>
+<script type="module" src="game.js?v=52"></script>
 <noscript><p style="position:fixed;inset:auto 16px 16px">Asphalt Brawl needs JavaScript and WebGL.</p></noscript>
 <script>
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
