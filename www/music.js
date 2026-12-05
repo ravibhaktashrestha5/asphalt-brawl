@@ -213,6 +213,9 @@ export function createMusic(ac) {
   function schedule() {
     if (!piece) return;
     const sd = 60 / piece.bpm / 4;
+    // after a stall (a track being built, a slow frame) skip the steps that are already
+    // late instead of firing them all at once in one burst
+    if (nextT < ac.currentTime - 0.05) { const late = Math.ceil((ac.currentTime - nextT) / sd); step += late; nextT += late * sd; }
     while (nextT < ac.currentTime + 0.3) {
       const t0 = nextT, bar = Math.floor(step / 16), s = step % 16, cyc = bar < 4 ? bar : 4 + (bar - 4) % 32;   // 4 intro bars, then a 32-bar loop (bars 4..35)
       const t = t0 + (piece.swing && s % 2 ? sd * piece.swing * 2 : 0);
